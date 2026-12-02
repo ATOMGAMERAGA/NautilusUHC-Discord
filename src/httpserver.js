@@ -48,10 +48,15 @@ const EVENT_TYPES = [
  *    (200 {routed:false} — eventId claim edilir, retry fırtınası olmaz)
  *  - suppressDiscordSource: data.source === 'discord' ise duyuru BASTIRILIR;
  *    botun kendi /mc* komutu zaten modlog'a yazdı (çifte duyuru önlenir)
+ *
+ * Maç kanalı yalnız maç planlandı / başladı / bitti (kazanan) duyurularını
+ * taşır. Maç içi anlık olaylar (PvP açıldı, border daralıyor, deathmatch)
+ * kanala MESAJ ATMAZ; ELO küme değişimleri de yalnız rank_channel ayarlıysa
+ * oraya gider, maç kanalına düşmez. Hook'lar (rol senkronu) yine çalışır.
  */
 export const EVENT_ROUTES = {
-  phase_change: { fallbackMatch: true },
-  tier_change: { setting: 'rank_channel', fallbackMatch: true },
+  phase_change: {},
+  tier_change: { setting: 'rank_channel' },
   report_created: { setting: 'staff_channel' },
   punishment: { setting: 'staff_channel', suppressDiscordSource: true },
   link_removed: { setting: 'staff_channel', suppressDiscordSource: true },
