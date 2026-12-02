@@ -245,18 +245,17 @@ test('capabilities yeni event tiplerini içerir', async () => {
   }
 });
 
-test('phase_change maç kanalına, report_created staff kanalına yönlenir', async () => {
-  sends.length = 0; fetchedChannels.length = 0;
-  const r1 = await postEvent(v2('phase_change', { phase: 'pvp', elapsedSecs: 600, aliveCount: 12, borderSize: 1000 }));
+test('phase_change maç kanalına mesaj atmaz, report_created staff kanalına yönlenir', async () => {
+  sends.length = 0; fetchedChannels.length = 0; hookEvents.length = 0;
+  const r1 = await postEvent(v2('phase_change', { phase: 'border_shrink', elapsedSecs: 600, aliveCount: 12, borderSize: 1000 }));
   const r2 = await postEvent(v2('report_created', { reporter: 'KaptanReis', reported: 'Oyuncu2', reason: 'xray' }));
   assert.equal(r1.status, 200);
+  assert.equal(r1.body.routed, false, 'maç içi faz olayları duyurulmamalı');
   assert.equal(r2.status, 200);
-  assert.equal(sends.length, 2);
-  assert.equal(fetchedChannels[0], '1522216307809063154', 'phase_change maç kanalına gitmeli (varsayılan)');
-  assert.equal(fetchedChannels[1], '777888999', 'report_created staff_channel ayarına gitmeli');
-  assert.match(sends[0].embeds[0].data.title, /PvP/);
-  assert.match(sends[1].embeds[0].data.title, /Oyuncu Raporu/);
-  assert.equal(sends[0].content, undefined, 'yeni tipler rol pingi taşımaz');
+  assert.equal(sends.length, 1);
+  assert.equal(fetchedChannels[0], '777888999', 'report_created staff_channel ayarına gitmeli');
+  assert.match(sends[0].embeds[0].data.title, /Oyuncu Raporu/);
+  assert.equal(hookEvents.length, 2, 'hook bastırılan olayda da çalışmalı');
 });
 
 test('staff kanalı boşken report_created routed:false döner, claim edilir, hook yine koşar', async () => {
@@ -291,15 +290,16 @@ test('punishment source=discord bastırılır, source=game duyurulur', async () 
   assert.match(sends[0].embeds[0].data.title, /MC Ceza/);
 });
 
-test('tier_change rank_channel ayarına, ayar boşken maç kanalına yönlenir', async () => {
+test('tier_change rank_channel ayarına gider, ayar boşken maç kanalına mesaj atmaz', async () => {
   sends.length = 0; fetchedChannels.length = 0;
-  await postEvent(v2('tier_change', { player: 'P1', oldTier: 'Altın', newTier: 'Zümrüt', elo: 1600, direction: 'promote' }));
-  assert.equal(fetchedChannels[0], '1522216307809063154', 'ayar boşken maç kanalı');
+  const r1 = await postEvent(v2('tier_change', { player: 'P1', oldTier: 'Altın', newTier: 'Zümrüt', elo: 1600, direction: 'promote' }));
+  assert.equal(r1.body.routed, false, 'ayar boşken maç kanalına düşmemeli');
+  assert.equal(sends.length, 0);
   setSetting('rank_channel', '555666777');
   await postEvent(v2('tier_change', { player: 'P1', oldTier: 'Zümrüt', newTier: 'Elmas', elo: 1805, direction: 'promote' }));
-  assert.equal(fetchedChannels[1], '555666777', 'rank_channel ayarlıyken oraya gitmeli');
-  assert.equal(sends.length, 2);
-  assert.match(sends[1].embeds[0].data.title, /Küme Atladı/);
+  assert.equal(fetchedChannels[0], '555666777', 'rank_channel ayarlıyken oraya gitmeli');
+  assert.equal(sends.length, 1);
+  assert.match(sends[0].embeds[0].data.title, /Küme Atladı/);
   setSetting('rank_channel', '');
 });
 
@@ -324,8 +324,15 @@ test('sözleşme fixture\'ları receiver tarafından işlenir (contract testi)',
     if (!f.endsWith('.json')) continue;
     const envelope = JSON.parse(readFileSync(new URL(f, fixtureDir), 'utf8'));
     sends.length = 0;
-    const { status } = await postEvent(envelope);
+    const { status, body } = await postEvent(envelope);
     assert.equal(status, 200, `${f} işlenmeli`);
+    // Maç içi olaylar ve ayarsız rank kanalı: kabul edilir ama mesaj atılmaz.
+    if (body.routed === false) {
+      assert.ok(['phase_change', 'tier_change'].includes(envelope.type), `${f} yönlendirilmeliydi`);
+      assert.equal(sends.length, 0, `${f} kanal mesajı üretmemeli`);
+      checked++;
+      continue;
+    }
     assert.equal(sends.length, 1, `${f} tek kanal mesajı üretmeli`);
     if (envelope.test) {
       assert.doesNotMatch(sends[0].embeds[0].data.title ?? sends[0].embeds[0].data.description, /TEST/, `${f} temiz başlık taşımalı`);
