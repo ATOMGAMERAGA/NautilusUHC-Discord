@@ -1,15 +1,16 @@
 import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } from 'discord.js';
 import { Tier, tierOf, outranks, hasTier } from '../permissions.js';
 import {
-  okEmbed, errEmbed, baseEmbed, emptyEmbed, brandFooter, Colors, Brand,
+  okEmbed, errEmbed, baseEmbed, emptyEmbed, brandFooter, Colors,
 } from '../embeds.js';
 import {
   addWarn, warnsOf, deleteWarn, clearWarns, addCase, scheduleTask, cancelTasks,
   userNotes, getSetting, setSetting,
 } from '../db.js';
 import { escalationConfig, escalationAction } from '../escalation.js';
-import { parseDuration, formatDuration, clean, codeText, discordTime } from '../util.js';
+import { parseDuration, formatDuration, longDuration, clean, codeText, discordTime } from '../util.js';
 import { sendLog } from '../modlog.js';
+import { punishmentDm, actionEmbed } from '../noticeembeds.js';
 
 const MAX_TIMEOUT_MS = 28 * 86_400_000; // Discord limit
 
@@ -29,20 +30,6 @@ async function notify(user, embed) {
   } catch {
     /* DMs closed */
   }
-}
-
-/** Cezalandırılan üyeye giden bilgilendirme kartı. */
-function punishmentDm(title, description, { reason, duration } = {}) {
-  const e = baseEmbed(Colors.danger).setTitle(title).setDescription(description).setTimestamp();
-  const fields = [];
-  if (duration) fields.push({ name: 'Süre', value: duration, inline: true });
-  if (reason) fields.push({ name: 'Sebep', value: clean(reason, 500), inline: false });
-  if (fields.length) e.addFields(fields);
-  e.addFields({
-    name: 'İtiraz',
-    value: `Kararın hatalı olduğunu düşünüyorsan ${Brand.community} sunucusunda \`/destek aç\` ile itiraz talebi oluşturabilirsin.`,
-  });
-  return e;
 }
 
 function logAction(interaction, { title, color, target, reason, caseId, extra = [] }) {
@@ -114,11 +101,8 @@ export default [
       }
 
       const durText = durationMs ? formatDuration(durationMs) : 'Kalıcı';
-      await notify(user, punishmentDm(
-        'Sunucudan Yasaklandın',
-        `${Brand.community} sunucusundan ${durationMs ? `**${durText}** süreyle` : '**kalıcı olarak**'} yasaklandın.`,
-        { reason, duration: durText },
-      ));
+      const until = durationMs ? Date.now() + durationMs : null;
+      await notify(user, punishmentDm('ban', { reason, until, durationMs }));
       await interaction.guild.members.ban(user.id, { reason: `${interaction.user.tag}: ${reason}`, deleteMessageSeconds: days * 86_400 });
       if (durationMs) {
         cancelTasks('unban', user.id); // önceki süreli ban görevini geçersiz kıl
@@ -133,12 +117,9 @@ export default [
         ],
       });
       return interaction.reply({
-        embeds: [okEmbed(
-          `${user} sunucudan ${durationMs ? `**${durText}** süreyle` : '**kalıcı olarak**'} yasaklandı.\n`
-          + `Sebep: ${clean(reason, 300)}`
-          + (durationMs ? `\nBitiş: ${discordTime(Date.now() + durationMs, 'f')}` : ''),
-          '🔨 Kullanıcı Yasaklandı',
-        ).setFooter(brandFooter(`Kayıt #${caseId}`))],
+        embeds: [actionEmbed('🔨 Kullanıcı Yasaklandı',
+          `${user} sunucudan ${durationMs ? `**${longDuration(durationMs)}** süreyle` : '**kalıcı olarak**'} yasaklandı.`,
+          { reason, until, caseId })],
       });
     },
   },
@@ -188,17 +169,12 @@ export default [
       if (!member.kickable) {
         return blocked(interaction, 'Bu kullanıcıyı atamıyorum. Botun rolü hedefin rolünün altında.');
       }
-      await notify(user, punishmentDm(
-        'Sunucudan Atıldın',
-        `${Brand.community} sunucusundan atıldın. Davet linkiyle tekrar katılabilirsin.`,
-        { reason },
-      ));
+      await notify(user, punishmentDm('kick', { reason }));
       await member.kick(`${interaction.user.tag}: ${reason}`);
       const caseId = addCase('kick', user.id, interaction.user.id, reason);
       await logAction(interaction, { title: 'Kick', color: Colors.warn, target: user, reason, caseId });
       return interaction.reply({
-        embeds: [okEmbed(`${user} sunucudan atıldı.\nSebep: ${clean(reason, 300)}`, '👢 Kullanıcı Atıldı')
-          .setFooter(brandFooter(`Kayıt #${caseId}`))],
+        embeds: [actionEmbed('👢 Kullanıcı Atıldı', `${user} sunucudan atıldı.`, { reason, caseId })],
       });
     },
   },
@@ -229,12 +205,8 @@ export default [
         return blocked(interaction, 'Bu kullanıcıyı susturamıyorum. Botun rolü hedefin rolünün altında.');
       }
       await member.timeout(duration, `${interaction.user.tag}: ${reason}`);
-      await notify(user, punishmentDm(
-        'Susturuldun',
-        `${Brand.community} sunucusunda **${formatDuration(duration)}** süreyle susturuldun.\n`
-        + `Susturma ${discordTime(Date.now() + duration, 'R')} sona erecek.`,
-        { reason, duration: formatDuration(duration) },
-      ));
+      const until = Date.now() + duration;
+      await notify(user, punishmentDm('mute', { reason, until, durationMs: duration }));
       const caseId = addCase('mute', user.id, interaction.user.id, reason, formatDuration(duration));
       await logAction(interaction, {
         title: 'Susturma', color: Colors.warn, target: user, reason, caseId,
@@ -244,11 +216,8 @@ export default [
         ],
       });
       return interaction.reply({
-        embeds: [okEmbed(
-          `${user} **${formatDuration(duration)}** susturuldu — ${discordTime(Date.now() + duration, 'R')} açılacak.\n`
-          + `Sebep: ${clean(reason, 300)}`,
-          '🔇 Kullanıcı Susturuldu',
-        ).setFooter(brandFooter(`Kayıt #${caseId}`))],
+        embeds: [actionEmbed('🔇 Kullanıcı Susturuldu',
+          `${user} **${longDuration(duration)}** süreyle susturuldu.`, { reason, until, caseId })],
       });
     },
   },
@@ -294,11 +263,7 @@ export default [
       addWarn(user.id, interaction.user.id, reason);
       const total = warnsOf(user.id).length;
       const caseId = addCase('warn', user.id, interaction.user.id, reason);
-      await notify(user, punishmentDm(
-        'Uyarı Aldın',
-        `${Brand.community} sunucusunda bir uyarı aldın. Toplam uyarı sayın: **${total}**.`,
-        { reason },
-      ));
+      await notify(user, punishmentDm('warn', { reason, total }));
       await logAction(interaction, {
         title: 'Uyarı', color: Colors.warn, target: user, reason, caseId,
         extra: [{ name: 'Toplam uyarı', value: String(total), inline: true }],
@@ -312,23 +277,20 @@ export default [
         await member.timeout(ms, `Otomatik: ${total} uyarı eşiği`);
         addCase('warn_auto_timeout', user.id, interaction.client.user.id,
           `${total} uyarı`, formatDuration(ms));
-        escalated = `\n\n**Otomatik yaptırım:** ${total} uyarı eşiği aşıldı, kullanıcı **${formatDuration(ms)}** susturuldu.`;
+        await notify(user, punishmentDm('mute', {
+          reason: `${total} uyarıya ulaştın`, until: Date.now() + ms, durationMs: ms,
+        }));
+        escalated = `**Otomatik yaptırım:** ${total} uyarı eşiği aşıldı, kullanıcı **${longDuration(ms)}** süreyle susturuldu.`;
       } else if (action?.type === 'ban' && (!member || member.bannable)) {
-        await notify(user, punishmentDm(
-          'Sunucudan Yasaklandın',
-          `${total} uyarıya ulaştığın için ${Brand.community} sunucusundan yasaklandın.`,
-          { reason: `${total} uyarı eşiği` },
-        ));
+        await notify(user, punishmentDm('ban', { reason: `${total} uyarıya ulaştın` }));
         await interaction.guild.members.ban(user.id, { reason: `Otomatik: ${total} uyarı eşiği` });
         addCase('warn_auto_ban', user.id, interaction.client.user.id, `${total} uyarı`);
-        escalated = `\n\n**Otomatik yaptırım:** ${total} uyarı eşiği aşıldı, kullanıcı yasaklandı.`;
+        escalated = `**Otomatik yaptırım:** ${total} uyarı eşiği aşıldı, kullanıcı yasaklandı.`;
       }
 
       return interaction.reply({
-        embeds: [okEmbed(
-          `${user} uyarıldı. Toplam uyarı: **${total}**.\nSebep: ${clean(reason, 300)}${escalated}`,
-          '⚠️ Uyarı Verildi',
-        ).setFooter(brandFooter(`Kayıt #${caseId}`))],
+        embeds: [actionEmbed('⚠️ Uyarı Verildi', `${user} uyarıldı.`,
+          { reason, total, note: escalated, caseId })],
       });
     },
   },
@@ -554,11 +516,7 @@ export default [
       if (member && !member.bannable) {
         return blocked(interaction, 'Bu kullanıcıya softban uygulayamıyorum. Botun rolü hedefin rolünün altında.');
       }
-      await notify(user, punishmentDm(
-        'Sunucudan Çıkarıldın',
-        `Mesaj temizliği için ${Brand.community} sunucusundan çıkarıldın (softban). Davet linkiyle tekrar katılabilirsin.`,
-        { reason },
-      ));
+      await notify(user, punishmentDm('softban', { reason }));
       await interaction.guild.members.ban(user.id, {
         reason: `Softban ${interaction.user.tag}: ${reason}`,
         deleteMessageSeconds: days * 86_400,

@@ -2,10 +2,13 @@ import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { getSetting, processedEvents } from './db.js';
-import { baseEmbed, brandFooter, Colors, Assets, Brand } from './embeds.js';
+import { baseEmbed, Colors, Assets, Brand } from './embeds.js';
 import { formatSeconds, clean, codeText } from './util.js';
-import { buildMatchAnnouncement } from './matchannouncements.js';
+import { buildMatchAnnouncement, buildCancelledAnnouncement } from './matchannouncements.js';
 import { bridgeQueue, MAX_POLL_WAIT_MS, ANONYMOUS_INSTANCE_PREFIX } from './bridgequeue.js';
+import {
+  hostMessageEmbed, tierChangeEmbed, reportEmbed, mcPunishmentEmbed,
+} from './noticeembeds.js';
 import { publicStats } from './statsproxy.js';
 import { serveResourcePack } from './resourcepack.js';
 
@@ -220,18 +223,6 @@ const testTitle = (_test, title) => title;
 
 function eventEmbed(type, data, test) {
   switch (type) {
-    case 'match_cancelled':
-      return baseEmbed(Colors.danger)
-        .setTitle(testTitle(test, '❌ Maç İptal Edildi'))
-        .setThumbnail(Assets.block.cobweb)
-        .setDescription(`**${clean(data.slot ?? '?', 20)}** saatindeki maç oynanmayacak.`
-          + '\nSonraki saatler için `/maç program` kullanabilirsin.')
-        .addFields(
-          { name: 'Host', value: clean(data.host ?? '—', 30), inline: true },
-          ...(data.reason ? [{ name: 'Sebep', value: clean(data.reason, 500), inline: true }] : []),
-        )
-        .setTimestamp();
-
     case 'message':
       return baseEmbed(test ? Colors.warn : Colors.brand)
         .setTitle(clean(data.title ?? Brand.community, 200))
@@ -240,12 +231,7 @@ function eventEmbed(type, data, test) {
 
     // Host'un /host mesaj <metin> duyurusu — maç kanalına zengin embed.
     case 'host_message':
-      return baseEmbed(test ? Colors.warn : Colors.brand)
-        .setTitle(testTitle(test, '📣 Host Duyurusu'))
-        .setThumbnail(Assets.mark)
-        .setDescription(clean(data.message || '—', 3900))
-        .setFooter(brandFooter(`Host: ${codeText(data.host ?? '—', 30)}`))
-        .setTimestamp();
+      return hostMessageEmbed(data);
 
     // Faz değişimi — plugin yalnız pvp/border_shrink/deathmatch geçişlerini yollar
     // (start/end zaten match_start/match_end tarafından duyurulur).
@@ -272,54 +258,16 @@ function eventEmbed(type, data, test) {
     }
 
     // ELO küme (tier) değişimi — kutlama/uyarı duyurusu.
-    case 'tier_change': {
-      const up = data.direction !== 'demote';
-      return baseEmbed(test ? Colors.warn : (up ? Colors.success : Colors.warn))
-        .setTitle(testTitle(test, up ? '📈 Küme Atladı' : '📉 Küme Düştü'))
-        .setThumbnail(Assets.item.diamond)
-        .setDescription(
-          `**${clean(data.player ?? '?', 30)}** — ${clean(data.oldTier ?? '?', 20)} → `
-          + `**${clean(data.newTier ?? '?', 20)}**`,
-        )
-        .addFields({ name: 'ELO', value: String(data.elo ?? '—'), inline: true })
-        .setTimestamp();
-    }
+    case 'tier_change':
+      return tierChangeEmbed(data);
 
     // Oyun içi /report — staff kanalına düşer.
     case 'report_created':
-      return baseEmbed(Colors.danger)
-        .setTitle(testTitle(test, '🚨 Oyuncu Raporu'))
-        .setThumbnail(Assets.block.cobweb)
-        .addFields(
-          { name: 'Raporlanan', value: clean(data.reported ?? '?', 30), inline: true },
-          { name: 'Raporlayan', value: clean(data.reporter ?? '?', 30), inline: true },
-          { name: 'Sebep', value: clean(data.reason || '—', 500), inline: false },
-        )
-        .setTimestamp();
+      return reportEmbed(data);
 
     // MC tarafı moderasyon aynası (source=discord olanlar routing'de bastırılır).
-    case 'punishment': {
-      const LABELS = {
-        ban: 'Ban', unban: 'Ban Kaldırıldı', mute: 'Susturma',
-        unmute: 'Susturma Kaldırıldı', kick: 'Sunucudan Atıldı', warn: 'Uyarı',
-      };
-      const label = LABELS[data.action] ?? clean(String(data.action ?? '?'), 20);
-      const e = baseEmbed(data.action === 'ban' ? Colors.danger : Colors.warn)
-        .setTitle(testTitle(test, `🔨 MC Ceza — ${label}`))
-        .addFields(
-          { name: 'Oyuncu', value: clean(data.player ?? '?', 30), inline: true },
-          { name: 'Yetkili', value: clean(data.staff ?? '?', 30), inline: true },
-        );
-      if (data.action === 'ban' || data.action === 'mute') {
-        e.addFields({
-          name: 'Süre',
-          value: data.durationMs ? formatSeconds(Math.round(data.durationMs / 1000)) : 'Kalıcı',
-          inline: true,
-        });
-      }
-      return e.addFields({ name: 'Sebep', value: clean(data.reason || '—', 500), inline: false })
-        .setTimestamp();
-    }
+    case 'punishment':
+      return mcPunishmentEmbed(data);
 
     // MC↔DC bağlantısı kaldırıldı (source=discord olanlar routing'de bastırılır).
     case 'link_removed':
@@ -339,6 +287,7 @@ function eventEmbed(type, data, test) {
 export function buildAnnouncement(type, data = {}, test = false, options = {}) {
   const match = buildMatchAnnouncement(type, data, test, options);
   if (match) return match;
+  if (type === 'match_cancelled') return buildCancelledAnnouncement(data);
   const embed = eventEmbed(type, data, test);
   return embed ? { content: undefined, embeds: [embed], allowedMentions: { parse: [] } } : null;
 }

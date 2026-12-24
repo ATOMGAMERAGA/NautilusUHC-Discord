@@ -4,18 +4,15 @@ import {
 } from 'discord.js';
 import { Tier } from '../permissions.js';
 import {
-  baseEmbed, emptyEmbed, bridgeErrorEmbed, brandFooter, Colors, Assets,
+  baseEmbed, emptyEmbed, bridgeErrorEmbed, brandFooter, Colors,
 } from '../embeds.js';
 import { mcapi } from '../mcapi.js';
 import { casesOfPage, caseCount } from '../db.js';
-import { rankFor, rankLabel } from '../ranks.js';
+import {
+  profileEmbed, leaderboardEmbed, compareEmbed, LEADERBOARD_TYPES,
+} from '../statsembeds.js';
+import { suggestPlayers } from '../suggest.js';
 import { clean, codeText, discordTime } from '../util.js';
-
-/** Skin renders by username (works for offline-mode names too; unknown → Steve). */
-const skinHead = (name) => `https://minotar.net/helm/${encodeURIComponent(name)}/128.png`;
-const skinBody = (name) => `https://mc-heads.net/body/${encodeURIComponent(name)}/right`;
-
-const MEDALS = ['🥇', '🥈', '🥉'];
 
 const ACTION_LABELS = {
   ban: 'Ban', unban: 'Ban kaldırma', kick: 'Kick', mute: 'Susturma', unmute: 'Susturma kaldırma',
@@ -33,120 +30,96 @@ const ACTION_LABELS = {
   ticket_rate: 'Talep değerlendirmesi',
 };
 
-function kd(kills, deaths) {
-  return deaths === 0 ? kills.toFixed(2) : (kills / deaths).toFixed(2);
+/** Komut seçeneklerinden profil sorgusu kurar. */
+function profileQuery({ mcName, user, self }) {
+  if (mcName) return `name=${encodeURIComponent(mcName)}`;
+  return `discord=${(user ?? self).id}`;
 }
 
-function winrate(wins, games) {
-  return games === 0 ? '%0' : `%${Math.round((wins / games) * 100)}`;
+/** Bulunamayan profil için bağlama göre boş durum kartı. */
+function notFoundEmbed({ mcName, user }) {
+  if (mcName) {
+    return emptyEmbed('Oyuncu Bulunamadı',
+      `**${clean(mcName, 30)}** adına kayıtlı bir istatistik yok.`,
+      'Adı doğru yazdığından emin ol; oyuncunun en az bir maç oynamış olması gerekir.');
+  }
+  if (user) return emptyEmbed('Hesap Bağlı Değil', `${user} henüz bir Minecraft hesabı bağlamamış.`);
+  return emptyEmbed('Hesabın Bağlı Değil',
+    'Profil oluşturmak için önce Minecraft hesabını bağlaman gerekiyor.',
+    'Minecraft sunucusunda `/link` yaz, sonra Discord\'daki `/link` komutundaki adımları izle.');
 }
 
 async function profil(interaction) {
   const mcName = interaction.options.getString('oyuncu')?.trim();
   const user = interaction.options.getUser('kullanıcı');
-
-  let query;
-  if (mcName) query = `name=${encodeURIComponent(mcName)}`;
-  else if (user) query = `discord=${user.id}`;
-  else query = `discord=${interaction.user.id}`;
-
-  const res = await mcapi.statsPlayer(query);
+  const res = await mcapi.statsPlayer(profileQuery({ mcName, user, self: interaction.user }));
   if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'oyuncu profili' })] });
+  if (!res.found) return interaction.editReply({ embeds: [notFoundEmbed({ mcName, user })] });
+  return interaction.editReply({ embeds: [profileEmbed(res)] });
+}
 
-  if (!res.found) {
-    if (mcName) {
-      return interaction.editReply({
-        embeds: [emptyEmbed('Oyuncu Bulunamadı',
-          `**${clean(mcName, 30)}** adına kayıtlı bir istatistik yok.`,
-          'Oyuncunun en az bir maç oynamış olması gerekir.')],
-      });
-    }
-    if (user) {
-      return interaction.editReply({
-        embeds: [emptyEmbed('Hesap Bağlı Değil',
-          `${user} henüz bir Minecraft hesabı bağlamamış.`)],
-      });
-    }
-    return interaction.editReply({
-      embeds: [emptyEmbed('Hesabın Bağlı Değil',
-        'Profil oluşturmak için önce Minecraft hesabını bağlaman gerekiyor.',
-        'Minecraft sunucusunda `/link` yaz, sonra Discord\'daki `/link` komutundaki adımları izle.')],
-    });
+/** Sıralama türü butonları — yalnız komutu kullanan kişi değiştirebilir. */
+export function leaderboardComponents(active, ownerId) {
+  return [new ActionRowBuilder().addComponents(
+    Object.entries(LEADERBOARD_TYPES).map(([key, t]) => new ButtonBuilder()
+      .setCustomId(`siralama:${key}:${ownerId}`)
+      .setLabel(t.label)
+      .setEmoji(t.emoji)
+      .setStyle(key === active ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setDisabled(key === active)),
+  )];
+}
+
+/** Sıralama mesajını kurar (komut + buton ortak yolu). */
+export async function leaderboardPayload(type, userId) {
+  const by = LEADERBOARD_TYPES[type] ? type : 'elo';
+  const [res, me] = await Promise.all([
+    mcapi.statsTop(by, 10),
+    mcapi.statsPlayer(`discord=${userId}`).catch(() => null),
+  ]);
+  if (!res.ok) {
+    // Butonlar etkin kalır: köprü geri gelince aynı mesajdan tekrar denenir.
+    return {
+      embeds: [bridgeErrorEmbed(res, { context: 'liderlik tablosu' })],
+      components: leaderboardComponents(null, userId),
+    };
   }
-
-  const rank = rankFor(res.elo);
-  const losses = Math.max(0, res.games - res.wins);
-  const embed = baseEmbed(rank.color ?? Colors.brand)
-    .setTitle(`${rank.emoji ?? '🏅'} ${clean(res.name, 30)}`)
-    .setDescription(`**${res.elo} ELO** • ${rankLabel(res.elo)} • Sıralama **#${res.rank}** / ${res.totalPlayers}`)
-    .setThumbnail(skinHead(res.name))
-    .setImage(skinBody(res.name))
-    .addFields(
-      {
-        name: 'Maçlar',
-        value: `Oynanan **${res.games}**\nKazanılan **${res.wins}** (${winrate(res.wins, res.games)})\nKaybedilen ${losses}`,
-        inline: true,
-      },
-      {
-        name: 'Dövüş',
-        value: `Kill **${res.kills}**\nÖlüm ${res.deaths}\nK/D **${kd(res.kills, res.deaths)}**`,
-        inline: true,
-      },
-      {
-        name: 'Seri',
-        value: `Güncel **${res.winStreak}**\nEn iyi ${res.bestStreak}\nZirve ELO ${res.peakElo}`,
-        inline: true,
-      },
-    );
-
-  if (res.discordId) {
-    embed.addFields({ name: 'Discord', value: `<@${res.discordId}>`, inline: false });
-  }
-
-  const flags = [];
-  if (res.ban) {
-    flags.push(`🔨 **Yasaklı** — ${clean(res.ban.reason || 'sebep belirtilmemiş', 80)}`
-      + (res.ban.expiresAt > 0 ? ` (bitiş ${discordTime(res.ban.expiresAt, 'f')})` : ' (kalıcı)'));
-  }
-  if (res.mute) {
-    flags.push(`🔇 **Susturulmuş** — ${clean(res.mute.reason || 'sebep belirtilmemiş', 80)}`
-      + (res.mute.expiresAt > 0 ? ` (bitiş ${discordTime(res.mute.expiresAt, 'f')})` : ' (kalıcı)'));
-  }
-  if (flags.length) embed.addFields({ name: 'Aktif Cezalar', value: flags.join('\n'), inline: false });
-
-  return interaction.editReply({ embeds: [embed] });
+  const mine = me?.ok && me.found ? me : null;
+  return { embeds: [leaderboardEmbed(res, by, mine)], components: leaderboardComponents(by, userId) };
 }
 
 async function siralama(interaction) {
   const by = interaction.options.getString('tür') ?? 'elo';
-  const res = await mcapi.statsTop(by, 10);
-  if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'liderlik tablosu' })] });
+  return interaction.editReply(await leaderboardPayload(by, interaction.user.id));
+}
 
-  const players = res.players ?? [];
-  if (!players.length) {
+async function karsilastir(interaction) {
+  const first = interaction.options.getString('oyuncu1', true).trim();
+  const secondName = interaction.options.getString('oyuncu2')?.trim();
+  if (secondName && secondName.toLowerCase() === first.toLowerCase()) {
     return interaction.editReply({
-      embeds: [emptyEmbed('Tablo Henüz Boş', 'Sıralama için yeterli maç oynanmamış.',
-        'İlk maçlar tamamlandığında tablo dolmaya başlar.')],
+      embeds: [emptyEmbed('Aynı Oyuncu', 'Karşılaştırma için iki farklı oyuncu seç.')],
     });
   }
-  const titles = {
-    elo: '🏆 ELO Sıralaması',
-    wins: '🥇 Galibiyet Sıralaması',
-    kills: '🗡️ Kill Sıralaması',
-  };
-  const lines = players.map((p, i) => {
-    const place = MEDALS[i] ?? `\`${String(i + 1).padStart(2, ' ')}.\``;
-    const value = by === 'wins' ? `${p.wins} galibiyet`
-      : by === 'kills' ? `${p.kills} kill`
-        : `${p.elo} ELO — ${rankLabel(p.elo)}`;
-    return `${place} **${clean(p.name, 20)}** — ${value}`;
-  });
-  const embed = baseEmbed(Colors.brand)
-    .setTitle(titles[by] ?? titles.elo)
-    .setThumbnail(by === 'kills' ? Assets.item.diamondSword : Assets.item.goldenApple)
-    .setDescription(lines.join('\n'))
-    .setFooter(brandFooter(`İlk 10 / ${res.totalPlayers} oyuncu`));
-  return interaction.editReply({ embeds: [embed] });
+  const [a, b] = await Promise.all([
+    mcapi.statsPlayer(`name=${encodeURIComponent(first)}`),
+    mcapi.statsPlayer(secondName ? `name=${encodeURIComponent(secondName)}` : `discord=${interaction.user.id}`),
+  ]);
+  for (const res of [a, b]) {
+    if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'oyuncu karşılaştırma' })] });
+  }
+  if (!a.found) return interaction.editReply({ embeds: [notFoundEmbed({ mcName: first })] });
+  if (!b.found) {
+    return interaction.editReply({
+      embeds: [notFoundEmbed(secondName ? { mcName: secondName } : {})],
+    });
+  }
+  if (String(a.name).toLowerCase() === String(b.name).toLowerCase()) {
+    return interaction.editReply({
+      embeds: [emptyEmbed('Aynı Oyuncu', 'Kendini kendinle karşılaştıramazsın; `oyuncu2` seçeneğine başka bir ad yaz.')],
+    });
+  }
+  return interaction.editReply({ embeds: [compareEmbed(a, b)] });
 }
 
 export default [
@@ -155,8 +128,9 @@ export default [
     data: new SlashCommandBuilder()
       .setName('profil')
       .setDescription('Bir oyuncunun ELO, rank ve maç istatistiklerini gösterir')
-      .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı'))
+      .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setAutocomplete(true))
       .addUserOption((o) => o.setName('kullanıcı').setDescription('Discord kullanıcısı (bağlı hesabı gösterilir)')),
+    autocomplete: suggestPlayers,
     async execute(interaction) {
       await interaction.deferReply();
       return profil(interaction);
@@ -177,6 +151,20 @@ export default [
     async execute(interaction) {
       await interaction.deferReply();
       return siralama(interaction);
+    },
+  },
+
+  {
+    tier: Tier.MEMBER,
+    data: new SlashCommandBuilder()
+      .setName('karşılaştır')
+      .setDescription('İki oyuncunun istatistiklerini yan yana karşılaştırır')
+      .addStringOption((o) => o.setName('oyuncu1').setDescription('Minecraft oyuncu adı').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('oyuncu2').setDescription('İkinci oyuncu (boş = senin bağlı hesabın)').setAutocomplete(true)),
+    autocomplete: suggestPlayers,
+    async execute(interaction) {
+      await interaction.deferReply();
+      return karsilastir(interaction);
     },
   },
 

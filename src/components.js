@@ -6,7 +6,7 @@ import { giveaways, polls, dmSubscriptions } from './db.js';
 import { confirmDecision } from './matchdm.js';
 import { clean } from './util.js';
 import { ticketComponents } from './tickets.js';
-import { buildLivePayload } from './commands/mac.js';
+import { buildLivePayload, matchDetailPayload } from './commands/mac.js';
 import { linkCodeModal, handleLinkModal } from './linkui.js';
 import { linkAdminComponents } from './linkadmin.js';
 import { handleTeamAdmin } from './teamadmin.js';
@@ -41,6 +41,33 @@ export const componentHandlers = {
     // mesajı sahiplen, sonra editReply ile tazele (tek acknowledge).
     await interaction.deferUpdate();
     return interaction.editReply(await buildLivePayload());
+  },
+
+  /* ---------------- /maç geçmiş ayrıntı menüsü ---------------- */
+
+  // Yanıt yalnız seçen kişiye görünür: herkes aynı listeden kendi maçına bakabilir.
+  'mac:detay': async (interaction) => {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    return interaction.editReply(await matchDetailPayload(Number.parseInt(interaction.values[0], 10)));
+  },
+
+  /* ---------------- /sıralama tür butonları ---------------- */
+
+  'siralama': async (interaction) => {
+    const [, by, ownerId] = interaction.customId.split(':');
+    if (ownerId && ownerId !== interaction.user.id) {
+      return interaction.reply({ embeds: [notYours()], flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferUpdate();
+    const { leaderboardPayload } = await import('./commands/stats.js');
+    return interaction.editReply(await leaderboardPayload(by, interaction.user.id));
+  },
+
+  /* ---------------- /yardım kategori menüsü ---------------- */
+
+  'yardim': async (interaction) => {
+    const { helpPayload } = await import('./commands/utility.js');
+    return interaction.update(helpPayload(interaction.member, interaction.values[0]));
   },
 
   /* ---------------- /sicil sayfa gezinme ---------------- */
@@ -85,6 +112,11 @@ export const componentHandlers = {
     }
     const joined = giveaways.enter(id, interaction.user.id);
     const count = giveaways.entries(id).length;
+    if (joined) {
+      // Karttaki katılımcı sayısı canlı kalsın (best-effort; katılım zaten kayıtlı).
+      const { giveawayEmbed } = await import('./scheduler.js');
+      interaction.message.edit({ embeds: [giveawayEmbed(gw, count)] }).catch(() => null);
+    }
     return interaction.reply({
       embeds: [joined
         ? okEmbed(`Çekilişe katıldın. Şu anki katılımcı sayısı: **${count}**.`, '🎉 Katılım Alındı')
@@ -109,12 +141,8 @@ export const componentHandlers = {
     polls.vote(id, interaction.user.id, choice);
     // Canlı sonuçları ankete işle (best-effort).
     try {
-      const { pollResultEmbed } = await import('./scheduler.js');
-      const embed = pollResultEmbed(poll);
-      if (poll.ends_at) {
-        embed.setDescription(`${embed.data.description}\n\nBitiş: <t:${Math.floor(poll.ends_at / 1000)}:R>`);
-      }
-      await interaction.message.edit({ embeds: [embed] });
+      const { pollLiveEmbed } = await import('./scheduler.js');
+      await interaction.message.edit({ embeds: [pollLiveEmbed(poll)] });
     } catch {
       /* mesaj düzenlenemedi — oy yine de kayıtlı */
     }

@@ -2,7 +2,7 @@ import { baseEmbed, Colors, Brand } from './embeds.js';
 import { clean, codeText } from './util.js';
 
 const MATCH_TYPES = ['match_scheduled', 'match_start', 'match_end'];
-const DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
+export const DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 let dateFormatter;
 
@@ -27,7 +27,7 @@ function openingTime(data, now) {
   return `${Number(start.day)} ${MONTHS[Number(start.month) - 1]}, Saat ${time}`;
 }
 
-function hostLabel(data) {
+export function hostLabel(data) {
   const id = String(data.hostDiscordId ?? '').trim();
   if (/^\d{17,20}$/.test(id)) return `<@${id}>`;
   return clean(codeText(data.host ?? data.hostName, 80), 100);
@@ -74,6 +74,39 @@ function matchDescription(type, data, now) {
     + `\n${status}\n\n${DIVIDER}\n\n**Hosted by ${hostLabel(data)}**`;
 }
 
+function durationLabel(totalSecs) {
+  const secs = Math.floor(Number(totalSecs));
+  if (!Number.isFinite(secs) || secs <= 0) return null;
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (h) return `${h} sa ${m} dk`;
+  return m ? `${m} dk` : `${secs} sn`;
+}
+
+const PODIUM = ['🥇', '🥈', '🥉'];
+
+/**
+ * Plugin'in match_end'de zaten gönderdiği ek veriler (süre, katılımcı, kill
+ * sıralaması). Veri yoksa hiçbir satır eklenmez; kullanıcının istediği temel
+ * düzen (kazanan + MVP + host) birebir korunur.
+ */
+function resultExtras(data) {
+  const lines = [];
+  const duration = durationLabel(data.durationSecs);
+  if (duration) lines.push(`<:saat:1559054932211138640> **Süre:** \`${duration}\``);
+  const players = Number(data.participantCount);
+  if (Number.isInteger(players) && players > 0) {
+    lines.push(`<:bayrak:1541604665064423484> **Oyuncu:** \`${players}\``);
+  }
+  const top = Array.isArray(data.top)
+    ? data.top.filter((t) => t && Number(t.kills) > 0).slice(0, 3) : [];
+  if (top.length) {
+    lines.push('⚔️ **En Çok Kill:**');
+    top.forEach((t, i) => lines.push(`${PODIUM[i]} \`${codeText(t.name, 40)}\` — **${Math.floor(Number(t.kills))}** kill`));
+  }
+  return lines.length ? `${lines.join('\n')}\n\n` : '';
+}
+
 function resultsDescription(data) {
   const rawWinners = data.winners ?? data.winner;
   const winners = Array.isArray(rawWinners)
@@ -83,7 +116,24 @@ function resultsDescription(data) {
     + `${DIVIDER}\n\n`
     + `<:kazanan:1559164230127722507> **Kazanan:** \`\`${codeText(winners, 1600)}\`\`\n`
     + `<a:mvp:1559164030403219466> **MVP:** \`${codeText(data.mvpName ?? data.mvp, 40)}\`\n\n`
+    + resultExtras(data)
     + `${DIVIDER}\n\nHosted by ${hostLabel(data)}`;
+}
+
+/** İptal duyurusu: maç duyurularıyla aynı emojili, ayraçlı düzen. */
+export function buildCancelledAnnouncement(data = {}) {
+  const slot = codeText(data.slot, 20);
+  const reason = String(data.reason ?? '').trim();
+  const when = slot && slot !== '—' && slot !== '-'
+    ? `<:saat:1559054932211138640> **Planlanan Zaman:** \`${slot}\`\n` : '';
+  const description = '<:NautilusUHC:1546552489975873640> **Maç İptal Edildi**\n\n'
+    + `${DIVIDER}\n\n`
+    + when
+    + (reason ? `📝 **Sebep:** ${clean(reason, 500)}\n` : '')
+    + '\nBu maç oynanmayacak. Sıradaki maç saatleri için `/maç program` yazabilirsin.\n\n'
+    + `${DIVIDER}\n\nHosted by ${hostLabel(data)}`;
+  const embed = baseEmbed(Colors.danger).setFooter(null).setDescription(description).setTimestamp();
+  return { content: undefined, embeds: [embed], allowedMentions: { parse: [], users: [] } };
 }
 
 /** Shared live/test/DM match announcement builder; flags opt in to guild pings. */
@@ -112,6 +162,8 @@ export function sampleMatchAnnouncements(hostDiscordId, options = {}) {
     startsAt: options.startsAt ?? now + 60 * 60 * 1000,
     scenarios: options.scenarios ?? ['safe_loot', 'auto_smelt', 'team_backpacks', 'lucky_ores', 'golden_heads', 'no_clean', 'hastey_boys', 'no_fall', 'time_bomb', 'shieldless', 'speedy_miners', 'anonymous', 'veinminer', 'no_fire'],
     prize: options.prize ?? '', winners: ['example1', 'example2', 'example3'], mvpName: 'example1',
+    durationSecs: 4362, participantCount: 24,
+    top: [{ name: 'example1', kills: 6 }, { name: 'example2', kills: 4 }, { name: 'example3', kills: 3 }],
   };
   const types = options.type && options.type !== 'all' ? [options.type] : MATCH_TYPES;
   return types.filter((type) => MATCH_TYPES.includes(type)).map((type) => ({

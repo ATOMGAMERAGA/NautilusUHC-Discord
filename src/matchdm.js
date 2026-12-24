@@ -1,4 +1,5 @@
 import { buildAnnouncement } from './httpserver.js';
+import { Brand } from './embeds.js';
 import { dmSubscriptions } from './db.js';
 import { mcapi } from './mcapi.js';
 import { clean, mentionUsers } from './util.js';
@@ -51,9 +52,9 @@ async function sendOne(client, userId, payloadBase) {
     const user = await client.users.fetch(userId);
     const mc = await linkedMcName(userId);
     // Kanal duyurusunun aynısı + kişisel bir satır: kimin hesabıyla katılacağı.
-    const content = mc
-      ? `<@${userId}> — bağlı hesabın: **${clean(mc, 30)}**`
-      : `<@${userId}>`;
+    const content = `<@${userId}>, maç açıldı! \`${Brand.domain}\` adresinden katılabilirsin.`
+      + (mc ? `\nBağlı hesabın: **${clean(mc, 30)}**` : '')
+      + '\n-# Bu bildirimi sunucuda `/maç-bildirim` ile kapatabilirsin.';
     await user.send({
       content,
       embeds: payloadBase.embeds,

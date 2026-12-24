@@ -1,11 +1,50 @@
-import { Events } from 'discord.js';
+import {
+  Events, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+} from 'discord.js';
 import { config } from './config.js';
 import { getSetting } from './db.js';
 import { baseEmbed, Colors, Assets, Brand } from './embeds.js';
 import { mentionUsers } from './util.js';
+import { linkSteps } from './noticeembeds.js';
 
 /** Varsayılan otorol — /admin otorol ile değiştirilebilir/kapatılabilir. */
 const DEFAULT_AUTOROLE_ID = '1522154206285271102';
+
+/** Karşılama mesajı: kart + tek tıkla gidilen iki bağlantı. */
+export function welcomePayload(member) {
+  const linkChannel = config.linkChannelId ? `<#${config.linkChannelId}>` : 'hesap bağlama kanalı';
+  const embed = baseEmbed(Colors.brand)
+    .setTitle(`🌊 ${Brand.community}'ye Hoş Geldin`)
+    .setDescription(`${member.user}, aramıza katıldın — sunucunun **${member.guild.memberCount}.** üyesisin.`)
+    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+    .setImage(Assets.wordmarkScene)
+    .addFields(
+      {
+        name: '🚀 Başlarken',
+        value: `${linkSteps(`${linkChannel} kanalındaki **Hesap Bağla** butonuna bas ve kodu gir.`)}\n`
+          + '**4.** `/maç program` ile sıradaki UHC maçının saatine bak.',
+      },
+      {
+        name: '💡 İşine yarayacak komutlar',
+        value: '`/profil` — ELO ve maç istatistiklerin\n'
+          + '`/maç-bildirim` — maç başlarken DM al\n'
+          + '`/yardım` — tüm bot komutları\n'
+          + '`/destek aç` — bir sorunda yetkililere ulaş',
+      },
+    );
+  const buttons = [];
+  if (config.linkChannelId) {
+    buttons.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Hesabını bağla').setEmoji('🔗')
+      .setURL(`https://discord.com/channels/${member.guild.id}/${config.linkChannelId}`));
+  }
+  buttons.push(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Web sitesi').setEmoji('🌐').setURL(config.siteUrl));
+  return {
+    content: `${member.user}`,
+    embeds: [embed],
+    components: [new ActionRowBuilder().addComponents(buttons)],
+    allowedMentions: mentionUsers(member.id),
+  };
+}
 
 /**
  * Yeni üye karşılaması — botun ilk izlenimi.
@@ -35,31 +74,7 @@ export function registerWelcome(client) {
       const channel = await client.channels.fetch(channelId).catch(() => null);
       if (!channel?.isTextBased()) return;
 
-      const linkChannel = config.linkChannelId ? `<#${config.linkChannelId}>` : 'hesap bağlama kanalı';
-      const embed = baseEmbed(Colors.brand)
-        .setTitle(`🌊 ${Brand.community}'ye Hoş Geldin`)
-        .setDescription(`${member.user}, aramıza katıldın — sunucunun **${member.guild.memberCount}.** üyesisin.`)
-        .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-        .setImage(Assets.wordmarkScene)
-        .addFields(
-          {
-            name: 'Başlarken',
-            value: `**1.** \`${Brand.domain}\` sunucusuna gir ve sohbete \`/link\` yaz.\n`
-              + `**2.** Aldığın kodu ${linkChannel} kanalındaki **Hesap Bağla** butonuna gir.\n`
-              + '**3.** `/maç program` ile sıradaki UHC maçının saatini gör.',
-          },
-          {
-            name: 'İşine yarayacak komutlar',
-            value: '`/profil` — ELO ve maç istatistiklerin\n'
-              + '`/maç-bildirim` — maç başlarken DM al\n'
-              + '`/destek aç` — bir sorunda yetkililere ulaş',
-          },
-        );
-      await channel.send({
-        content: `${member.user}`,
-        embeds: [embed],
-        allowedMentions: mentionUsers(member.id),
-      });
+      await channel.send(welcomePayload(member));
     } catch (err) {
       console.error('[welcome]', err.message);
     }

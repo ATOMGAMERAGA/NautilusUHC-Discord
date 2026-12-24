@@ -1,12 +1,13 @@
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { Tier } from '../permissions.js';
 import {
-  okEmbed, baseEmbed, bridgeErrorEmbed, Colors, Assets, Brand,
+  okEmbed, baseEmbed, bridgeErrorEmbed, Colors, Assets,
 } from '../embeds.js';
 import { mcapi } from '../mcapi.js';
 import { config } from '../config.js';
 import { clean } from '../util.js';
 import { readDiscordLink } from '../linkeffects.js';
+import { linkSteps } from '../noticeembeds.js';
 import { linkAdmin, actorFromInteraction } from '../linkadmin.js';
 
 export default [
@@ -26,9 +27,9 @@ export default [
         const names = res.links.map((link) => `**${clean(link.currentName ?? link.mcName ?? '?', 30)}**`).join(', ');
         return interaction.editReply({
           embeds: [okEmbed(
-            `Discord hesabına bağlı Minecraft hesapları: ${names}.\n`
-            + (res.links.length < 2 ? 'İkinci Minecraft hesabını aynı Hesap Bağla butonuyla ekleyebilirsin.\n' : '')
-            + 'Bağlantıyı değiştirmen gerekiyorsa `/destek aç` ile talep oluştur.',
+            `Discord hesabın ${names} ile bağlı.\n\n`
+            + (res.links.length < 2 ? '• İkinci bir Minecraft hesabını da aynı **Hesap Bağla** butonuyla ekleyebilirsin.\n' : '')
+            + '• Bağlantıyı değiştirmek için `/destek aç` ile talep oluştur.',
             '🔗 Hesap Bağlı',
           )],
         });
@@ -37,12 +38,10 @@ export default [
         embeds: [baseEmbed(Colors.warn)
           .setTitle('🔗 Hesabın Henüz Bağlı Değil')
           .setThumbnail(Assets.item.enderPearl)
-          .setDescription('Maçlara katılmak ve istatistik biriktirmek için Minecraft hesabını bağlaman gerekiyor.')
+          .setDescription('Maçlara katılmak ve istatistiklerini biriktirmek için hesabını bir kez bağlaman yeterli.')
           .addFields({
-            name: 'Üç adımda bağla',
-            value: `**1.** \`${Brand.domain}\` sunucusuna gir ve sohbete \`/link\` yaz.\n`
-              + '**2.** Sana verilen kodu kopyala (her `/link` yeni kod üretir, en son kodu kullan).\n'
-              + `**3.** <#${config.linkChannelId}> kanalındaki **Hesap Bağla** butonuna tıklayıp kodu gir.`,
+            name: 'Nasıl bağlanır?',
+            value: linkSteps(`<#${config.linkChannelId}> kanalındaki **Hesap Bağla** butonuna bas ve kodu gir.`),
           })],
       });
     },

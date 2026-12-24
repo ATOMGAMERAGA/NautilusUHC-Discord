@@ -1,9 +1,11 @@
 import {
-  baseEmbed, emptyEmbed, bridgeErrorEmbed, Colors, Assets, Brand,
+  baseEmbed, emptyEmbed, bridgeErrorEmbed, brandFooter, Colors, Assets, Brand,
 } from './embeds.js';
 import {
-  formatSeconds, formatDuration, trDateTime, clean, codeText,
+  formatSeconds, formatDuration, discordTime, clean, codeText,
 } from './util.js';
+import { progressBar } from './visuals.js';
+import { mcActionLabel } from './noticeembeds.js';
 
 /**
  * Köprü verisinden embed üreten SAF modül — yalnız embeds/util'e bağımlıdır,
@@ -26,11 +28,34 @@ export function nameList(names, { limit = 40, max = 1000 } = {}) {
   return `${list}${suffix}`.slice(0, max);
 }
 
+/** Satırları alan sınırına sığan parçalara böler; hiçbir satır yarım kesilmez. */
+export function chunkLines(items, separator, max = 1000) {
+  const chunks = [];
+  for (const item of items) {
+    const last = chunks.length - 1;
+    const joined = last >= 0 ? `${chunks[last]}${separator}${item}` : null;
+    if (joined != null && joined.length <= max) chunks[last] = joined;
+    else chunks.push(item);
+  }
+  return chunks;
+}
+
+/** Alıntı satırına girecek metin tek satır kalır. */
+const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
+
 /** Sağlık göstergesi noktası. */
 const dot = (ok, warn = false) => (ok ? '🟢' : warn ? '🟡' : '🔴');
 
+/** "▰▰▰▱▱ 9/16 hayatta" — canlı maç özet satırı. */
+export function aliveLine(alive, total) {
+  const a = Number(alive);
+  const t = Number(total);
+  if (!Number.isFinite(a) || !Number.isFinite(t) || t <= 0) return null;
+  return `${progressBar(a, t)} **${a}** / ${t} oyuncu hayatta`;
+}
+
 /** `/maç canlı`: sunucu + aktif maç durumunun canlı skorboardu. */
-export function liveMatchEmbed(status, current) {
+export function liveMatchEmbed(status, current, { now = Date.now() } = {}) {
   if (!status?.ok) return bridgeErrorEmbed(status, { context: 'sunucu durumu' });
 
   const match = status.match ?? {};
@@ -42,20 +67,24 @@ export function liveMatchEmbed(status, current) {
     );
   }
 
+  const summary = [
+    aliveLine(match.aliveCount, match.participantCount),
+    `⏱️ Maç süresi **${formatSeconds(match.elapsedSecs ?? 0)}**`,
+  ].filter(Boolean).join('\n');
+
   const e = baseEmbed(Colors.success)
     .setTitle('⚔️ Canlı Maç')
+    .setDescription(summary)
     .setThumbnail(Assets.item.diamondSword)
     .addFields(
       { name: 'Aşama', value: clean(match.state ?? '—', 40), inline: true },
-      { name: 'Hayatta', value: `**${match.aliveCount ?? '?'}** / ${match.participantCount ?? '?'}`, inline: true },
-      { name: 'Geçen Süre', value: formatSeconds(match.elapsedSecs ?? 0), inline: true },
     );
 
   if (match.secondsUntilPvp > 0) {
-    e.addFields({ name: "PvP'ye Kalan", value: formatSeconds(match.secondsUntilPvp), inline: true });
+    e.addFields({ name: "PvP'ye Kalan", value: discordTime(now + match.secondsUntilPvp * 1000, 'R'), inline: true });
   }
   if (match.secondsUntilHeal > 0) {
-    e.addFields({ name: "Heal'e Kalan", value: formatSeconds(match.secondsUntilHeal), inline: true });
+    e.addFields({ name: "Heal'e Kalan", value: discordTime(now + match.secondsUntilHeal * 1000, 'R'), inline: true });
   }
   if (match.borderSize != null) {
     e.addFields({ name: 'Border', value: `±${match.borderSize}`, inline: true });
@@ -64,14 +93,14 @@ export function liveMatchEmbed(status, current) {
     e.addFields({ name: 'Mod', value: match.teamSize > 1 ? `To${match.teamSize}` : 'FFA (Solo)', inline: true });
   }
   if (match.scenarios?.length) {
-    e.addFields({ name: 'Senaryolar', value: clean(match.scenarios.join(', '), 300), inline: true });
+    e.addFields({ name: 'Senaryolar', value: clean(match.scenarios.join(', '), 300), inline: false });
   }
 
   const alive = current?.ok ? current.alive : null;
   if (alive?.length) {
     e.addFields({ name: `Hayatta Kalanlar (${alive.length})`, value: nameList(alive) });
   }
-  return e;
+  return e.setFooter(brandFooter('Yenile butonuyla güncel durumu al')).setTimestamp(new Date(now));
 }
 
 /** `/takımlar`: aktif maç takım kadroları. */
@@ -106,17 +135,24 @@ export function scenariosEmbed(res) {
     return emptyEmbed('Senaryo Yok', 'Sunucuda tanımlı bir senaryo bulunmuyor.');
   }
   const active = list.filter((s) => s.active);
-  const e = baseEmbed(Colors.brand)
+  const passive = list.filter((s) => !s.active);
+  const described = (s) => `**${clean(s.name, 40)}**${s.lore ? ` — ${clean(s.lore, 120)}` : ''}`;
+  const e = baseEmbed(active.length ? Colors.success : Colors.brand)
     .setTitle('🎲 Senaryolar')
     .setDescription(active.length
-      ? `Şu an aktif: ${active.map((s) => `**${clean(s.name, 30)}**`).join(', ')}`
-      : 'Şu anda aktif senaryo yok. Tüm liste aşağıda.');
-  for (const s of list.slice(0, 25)) {
-    e.addFields({
-      name: `${s.active ? '✅' : '▫️'} ${clean(s.name, 40)}`,
-      value: clean(s.lore || '—', 200),
-      inline: false,
-    });
+      ? `Şu anda **${active.length}** senaryo açık.`
+      : 'Şu anda açık senaryo yok.')
+    .setFooter(brandFooter(`${list.length} senaryo`));
+  // Uzun liste birden çok alana yayılır; devam alanlarının başlığı boştur.
+  const section = (name, lines, separator) => e.addFields(
+    chunkLines(lines, separator).map((value, i) => ({ name: i ? '\u200b' : name, value })),
+  );
+  if (active.length) section(`✅ Açık (${active.length})`, active.map((s) => `• ${described(s)}`), '\n');
+  if (passive.some((s) => s.lore)) {
+    section(`▫️ Kapalı (${passive.length})`, passive.map((s) => `• ${described(s)}`), '\n');
+  } else if (passive.length) {
+    // Açıklama gelmiyorsa sıkışık etiket listesi daha okunur.
+    section(`▫️ Kapalı (${passive.length})`, passive.map((s) => `\`${codeText(s.name, 40)}\``), ' ');
   }
   return e;
 }
@@ -130,12 +166,13 @@ export function queueEmbed(res) {
     .setTitle(`📋 Maç Kuyruğu — ${res.size ?? players.length} oyuncu`)
     .setDescription(players.length
       ? nameList(players, { limit: 100, max: 3800 })
-      : 'Kuyruk boş. Oyun içinde `/maç katıl` yazarak sıraya girebilirsin.')
-    .addFields(
-      { name: 'Hesap bağlama', value: res.requireLink ? 'Zorunlu' : 'Serbest', inline: true },
-      { name: 'Kayıt şartı', value: res.requireJoin ? 'Zorunlu (/maç katıl)' : 'Serbest', inline: true },
-    );
-  return e;
+      : 'Kuyruk boş. Oyun içinde `/maç katıl` yazarak sıraya girebilirsin.');
+  // Yalnız oyuncunun uyması gereken şartlar yazılır.
+  const rules = [
+    res.requireLink && { name: 'Hesap bağlama', value: 'Zorunlu', inline: true },
+    res.requireJoin && { name: 'Kayıt şartı', value: 'Zorunlu (`/maç katıl`)', inline: true },
+  ].filter(Boolean);
+  return rules.length ? e.addFields(rules) : e;
 }
 
 /** `/sunucuperf`: TPS/MSPT/bellek/uptime. */
@@ -170,14 +207,14 @@ export function modHistoryEmbed(player, res) {
     return emptyEmbed(`Sicil Temiz — ${clean(player, 30)}`,
       'Bu oyuncunun Minecraft tarafında kayıtlı bir cezası bulunmuyor.');
   }
-  const ICONS = { ban: '🔨', unban: '🔓', mute: '🔇', unmute: '🔊', kick: '👢', warn: '⚠️' };
   return baseEmbed(Colors.warn)
     .setTitle(`📜 MC Sicil — ${clean(player, 30)}`)
     .setDescription(entries.slice(0, 20).map((r) => {
       const dur = r.durationMs > 0 ? ` (${formatDuration(r.durationMs)})` : '';
-      const reason = r.reason ? ` — ${clean(r.reason, 60)}` : '';
-      return `${ICONS[r.action] ?? '•'} **${r.action}**${dur} • ${clean(r.staff ?? '?', 25)} • ${trDateTime(r.createdAt)}${reason}`;
-    }).join('\n').slice(0, 3900))
+      const { emoji, label } = mcActionLabel(r.action);
+      return `${emoji} **${label}**${dur} • ${discordTime(r.createdAt, 'd')} • ${clean(r.staff ?? '?', 25)}`
+        + (r.reason ? `\n> ${clean(oneLine(r.reason), 90)}` : '');
+    }).join('\n'))
     .setFooter({
       text: entries.length > 20
         ? `İlk 20 kayıt • toplam ${entries.length} • ${Brand.community}`
@@ -201,10 +238,10 @@ export function modListEmbed(res) {
   const e = baseEmbed(isBan ? Colors.danger : Colors.warn)
     .setTitle(`${isBan ? '🔨 Aktif Banlar' : '🔇 Aktif Susturmalar'} — ${entries.length}`)
     .setDescription(entries.slice(0, 20).map((r) => {
-      const expiry = r.expiresAt > 0 ? `bitiş: ${trDateTime(r.expiresAt)}` : '**kalıcı**';
-      const reason = r.reason ? ` — ${clean(r.reason, 50)}` : '';
-      return `• **${clean(r.player, 25)}** (${clean(r.staff ?? '?', 20)}, ${expiry})${reason}`;
-    }).join('\n').slice(0, 3900));
+      const expiry = r.expiresAt > 0 ? `${discordTime(r.expiresAt, 'R')} bitiyor` : 'kalıcı';
+      return `**${clean(r.player, 25)}** • ${expiry} • ${clean(r.staff ?? '?', 20)}`
+        + (r.reason ? `\n> ${clean(oneLine(r.reason), 90)}` : '');
+    }).join('\n'));
   if (entries.length > 20) {
     e.setFooter({ text: `İlk 20 gösteriliyor • toplam ${entries.length} • ${Brand.community}`, iconURL: Assets.mark });
   }
@@ -236,9 +273,13 @@ export function statusBoardEmbed(status, perf) {
       { name: 'Oyuncular', value: String(status.count ?? 0), inline: true },
       { name: 'Maç', value: match.active ? `⚔️ ${clean(match.state ?? 'devam ediyor', 30)}` : '💤 Aktif maç yok', inline: true },
     );
+  if (!match.active) {
+    e.setDescription('Sıradaki maçın saati için `/maç program` yaz. Maç açılınca DM almak için `/maç-bildirim` kullan.');
+  }
   if (match.active) {
+    const bar = aliveLine(match.aliveCount, match.participantCount);
+    if (bar) e.setDescription(bar);
     e.addFields(
-      { name: 'Hayatta', value: `**${match.aliveCount ?? '?'}** / ${match.participantCount ?? '?'}`, inline: true },
       { name: 'Geçen Süre', value: formatSeconds(match.elapsedSecs ?? 0), inline: true },
       { name: 'Border', value: match.borderSize != null ? `±${match.borderSize}` : '—', inline: true },
     );

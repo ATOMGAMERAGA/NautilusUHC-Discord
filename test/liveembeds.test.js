@@ -62,6 +62,17 @@ test('liveMatchEmbed: aktif maç alanları ve hayatta listesi', () => {
   assert.match(aliveField.value, /KaptanReis/);
 });
 
+test('liveMatchEmbed: özet çubuğu ve göreli PvP sayacı', () => {
+  const grace = JSON.parse(JSON.stringify(ACTIVE_STATUS));
+  grace.match.secondsUntilPvp = 300;
+  const now = Date.parse('2026-12-24T10:00:00Z');
+  const e = liveMatchEmbed(grace, null, { now });
+  assert.match(e.data.description, /▰+▱+ \*\*9\*\* \/ 16 oyuncu hayatta/);
+  assert.match(e.data.description, /Maç süresi \*\*20:50\*\*/);
+  const pvp = e.data.fields.find((f) => f.name === "PvP'ye Kalan");
+  assert.equal(pvp.value, `<t:${Math.floor(now / 1000) + 300}:R>`);
+});
+
 test('teamsEmbed: FFA ve dolu kadro halleri', () => {
   const ffa = teamsEmbed({ ok: true, ffa: true, teamSize: 1, teams: [] });
   assert.match(ffa.data.description, /FFA/);
@@ -94,9 +105,11 @@ test('scenariosEmbed: aktifler işaretlenir', () => {
       { id: 'nofall', name: 'No Fall', lore: 'düşüş hasarı yok', active: false },
     ],
   });
-  assert.match(e.data.description, /Casino/);
-  assert.ok(e.data.fields.some((f) => f.name.startsWith('✅ Casino')));
-  assert.ok(e.data.fields.some((f) => f.name.startsWith('▫️ No Fall')));
+  const [on, off] = e.data.fields;
+  assert.match(on.name, /^✅ Açık \(1\)/);
+  assert.match(on.value, /\*\*Casino\*\* — kumar/);
+  assert.match(off.name, /^▫️ Kapalı \(1\)/);
+  assert.match(off.value, /No Fall/);
 });
 
 test('queueEmbed: boş kuyruk + zorunluluk bayrakları', () => {
@@ -134,8 +147,8 @@ test('modHistoryEmbed: temiz sicil ve kayıt satırları', () => {
     ],
   });
   assert.match(e.data.footer.text, /2 kayıt/);
-  assert.match(e.data.description, /🔨 \*\*ban\*\*/);
-  assert.match(e.data.description, /⚠️ \*\*warn\*\*/);
+  assert.match(e.data.description, /🔨 \*\*Ban\*\*/);
+  assert.match(e.data.description, /⚠️ \*\*Uyarı\*\*/);
 });
 
 test('modListEmbed: kalıcı/bitişli banlar', () => {

@@ -1,16 +1,21 @@
 import {
   SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  StringSelectMenuBuilder,
 } from 'discord.js';
 import { Tier, hasTier } from '../permissions.js';
 import {
-  baseEmbed, errEmbed, emptyEmbed, bridgeErrorEmbed, Colors, Assets, Brand,
+  baseEmbed, errEmbed, emptyEmbed, bridgeErrorEmbed, Colors, Assets,
 } from '../embeds.js';
 import { mcapi } from '../mcapi.js';
 import {
-  liveMatchEmbed, teamsEmbed, scenariosEmbed, queueEmbed, nameList,
+  liveMatchEmbed, teamsEmbed, scenariosEmbed, queueEmbed,
 } from '../liveembeds.js';
 import {
-  formatSeconds, trDateTime, discordTime, clean, codeText,
+  scheduleEmbed, historyEmbed, matchDetailEmbed, matchNotFoundEmbed, nextSlot, slotLine,
+} from '../matchembeds.js';
+import { suggest, suggestPlayers } from '../suggest.js';
+import {
+  formatSeconds, trDateTime, clean, codeText,
 } from '../util.js';
 
 /** "IRON_SWORD" -> "Iron Sword" */
@@ -66,128 +71,70 @@ async function macCanli(interaction) {
   return interaction.editReply(await buildLivePayload());
 }
 
-/** Program satırı: saat + durum, tek biçimde. */
-function slotLine(s) {
-  const state = s.played
-    ? '✅ oynandı'
-    : s.reserved
-      ? `📌 planlandı${s.host ? ` — host **${clean(s.host, 30)}**` : ''}`
-      : '🟢 boş';
-  return `**${clean(s.time ?? '?', 10)}** — ${state}`;
-}
-
 async function macBilgi(interaction) {
   const res = await mcapi.currentMatch();
   if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'aktif maç' })] });
 
   if (!res.active) {
     const sched = await mcapi.schedule();
-    const embed = emptyEmbed(
-      'Aktif Maç Yok',
-      'Şu anda devam eden bir UHC maçı bulunmuyor.',
-      sched.ok && sched.slots?.length ? null : 'Maç saatlerini `/maç program` ile görebilirsin.',
-    );
-    if (sched.ok && sched.slots?.length) {
-      embed.addFields({ name: 'Bugünkü program', value: sched.slots.map(slotLine).join('\n') });
+    const slots = sched.ok ? sched.slots ?? [] : [];
+    const embed = emptyEmbed('Aktif Maç Yok', 'Şu anda devam eden bir UHC maçı bulunmuyor.',
+      slots.length ? null : 'Yeni maçlar maç kanalında duyurulur.');
+    if (slots.length) {
+      const next = nextSlot(slots);
+      embed.addFields({
+        name: next ? `Bugünkü program (sıradaki ${clean(next.time, 10)})` : 'Bugünkü program',
+        value: slots.map(slotLine).join('\n'),
+      });
     }
     return interaction.editReply({ embeds: [embed] });
   }
-
-  const embed = baseEmbed(Colors.success)
-    .setTitle('⚔️ Aktif Maç')
-    .setThumbnail(Assets.item.diamondSword)
-    .addFields(
-      { name: 'Aşama', value: clean(res.state ?? '—', 40), inline: true },
-      { name: 'Hayatta', value: `**${res.aliveCount ?? '?'}** / ${res.participantCount ?? '?'}`, inline: true },
-      { name: 'Geçen Süre', value: formatSeconds(res.elapsedSecs ?? 0), inline: true },
-      { name: 'Border', value: res.borderSize ? `±${res.borderSize}` : '—', inline: true },
-      { name: 'Mod', value: res.teamSize > 1 ? `To${res.teamSize}` : 'FFA (Solo)', inline: true },
-      { name: 'Senaryolar', value: res.scenarios?.length ? clean(res.scenarios.join(', '), 300) : '—', inline: true },
-    );
-  if (res.alive?.length) {
-    embed.addFields({ name: `Hayatta Kalanlar (${res.alive.length})`, value: nameList(res.alive) });
-  }
-  return interaction.editReply({ embeds: [embed] });
+  // Aynı kart: /maç bilgi ve /maç canlı iki farklı görünüm üretmez.
+  return interaction.editReply({
+    embeds: [liveMatchEmbed({ ok: true, match: { ...res, active: true } }, res)],
+    components: liveComponents(),
+  });
 }
 
 async function macProgram(interaction) {
   const res = await mcapi.schedule();
   if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'maç programı' })] });
+  return interaction.editReply({ embeds: [scheduleEmbed(res)] });
+}
 
-  if (!res.slots?.length) {
-    return interaction.editReply({
-      embeds: [emptyEmbed('Program Henüz Belli Değil', 'Bugün için tanımlı bir maç saati yok.',
-        'Yeni saatler açıldığında maç kanalında duyurulur.')],
-    });
-  }
-  const open = res.slots.filter((s) => !s.played && !s.reserved).length;
-  const embed = baseEmbed(Colors.info)
-    .setTitle('📅 Bugünkü Maç Programı')
-    .setDescription(res.slots.map(slotLine).join('\n'))
-    .setFooter({
-      text: `Saatler Türkiye saatidir • ${open} boş slot • ${Brand.community}`,
-      iconURL: Assets.mark,
-    });
-  return interaction.editReply({ embeds: [embed] });
+/** Son maçlar için ayrıntı menüsü — components.js 'mac:detay' karşılar. */
+export function historyComponents(matches) {
+  if (!matches?.length) return [];
+  return [new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId('mac:detay').setPlaceholder('Ayrıntısını görmek için maç seç')
+      .addOptions(matches.slice(0, 25).map((m) => ({
+        label: `#${m.id} • ${codeText(m.winner ?? 'Kazanan yok', 60)}`,
+        description: `${m.participantCount ?? '?'} oyuncu • ${formatSeconds(m.durationSecs ?? 0)}`,
+        value: String(m.id),
+      }))),
+  )];
 }
 
 async function macGecmis(interaction) {
   const res = await mcapi.matches(10);
   if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'maç geçmişi' })] });
-
   const matches = res.matches ?? [];
-  if (!matches.length) {
-    return interaction.editReply({
-      embeds: [emptyEmbed('Henüz Maç Oynanmadı', 'Kayıtlı bir UHC maçı bulunmuyor.',
-        'İlk maç oynandığında burada listelenecek.')],
-    });
+  return interaction.editReply({ embeds: [historyEmbed(matches)], components: historyComponents(matches) });
+}
+
+/** Maç detayı (komut + geçmiş menüsü ortak yolu). */
+export async function matchDetailPayload(id) {
+  const res = await mcapi.matchDetail(id);
+  if (!res.ok) {
+    // Plugin olmayan maçta 404 match_not_found döner; genel hata yerine
+    // kullanıcıya hangi numarayı yazdığını ve nereye bakacağını söyleriz.
+    return { embeds: [res.status === 404 ? matchNotFoundEmbed(id) : bridgeErrorEmbed(res, { context: 'maç detayı' })] };
   }
-  const embed = baseEmbed(Colors.brand)
-    .setTitle('📜 Son Maçlar')
-    .setThumbnail(Assets.item.goldenApple)
-    .setDescription(matches.map((m) =>
-      `**#${m.id}** • 🏆 ${clean(m.winner ?? '—', 30)} • ${m.participantCount} oyuncu • `
-      + `${formatSeconds(m.durationSecs)} • ${discordTime(m.endedAt, 'R')}`).join('\n'))
-    .setFooter({ text: `Ayrıntı için /maç detay <no> • ${Brand.community}`, iconURL: Assets.mark });
-  return interaction.editReply({ embeds: [embed] });
+  return { embeds: [matchDetailEmbed(id, res)] };
 }
 
 async function macDetay(interaction) {
-  const id = interaction.options.getInteger('maç-no', true);
-  const res = await mcapi.matchDetail(id);
-  if (!res.ok) return interaction.editReply({ embeds: [bridgeErrorEmbed(res, { context: 'maç detayı' })] });
-
-  const m = res.match;
-  if (!m) {
-    return interaction.editReply({
-      embeds: [errEmbed(`**#${id}** numaralı bir maç kaydı yok.\nOynanan maçları \`/maç geçmiş\` ile listeleyebilirsin.`,
-        'Maç Bulunamadı')],
-    });
-  }
-
-  const embed = baseEmbed(Colors.brand)
-    .setTitle(`🏆 Maç #${id} — ${clean(m.winner ?? 'Kazanan yok', 60)}`)
-    .setThumbnail(Assets.item.goldenApple)
-    .addFields(
-      { name: 'Süre', value: formatSeconds(m.durationSecs ?? 0), inline: true },
-      { name: 'Katılımcı', value: String(m.participantCount ?? '?'), inline: true },
-      { name: 'Senaryolar', value: clean(m.scenarios || '—', 300), inline: true },
-    );
-
-  const parts = res.participants ?? [];
-  if (parts.length) {
-    const sorted = [...parts].sort((a, b) => (a.placement ?? 99) - (b.placement ?? 99));
-    embed.addFields({
-      name: 'Sıralama',
-      value: sorted.slice(0, 15).map((p) => {
-        const medal = ['🥇', '🥈', '🥉'][(p.placement ?? 0) - 1] ?? `**${p.placement}.**`;
-        const elo = p.eloDelta != null ? ` • ELO ${p.eloDelta >= 0 ? '+' : ''}${p.eloDelta}` : '';
-        return `${medal} ${clean(p.name, 20)}${p.team ? ` [${clean(p.team, 12)}]` : ''} — ${p.kills} kill${elo}`;
-      }).join('\n'),
-    });
-  }
-  embed.addFields({ name: 'Bitiş', value: `${discordTime(m.endedAt, 'f')} • Seed \`${codeText(m.seed ?? '?', 24)}\``, inline: false });
-  return interaction.editReply({ embeds: [embed] });
+  return interaction.editReply(await matchDetailPayload(interaction.options.getInteger('maç-no', true)));
 }
 
 async function macEnvanter(interaction) {
@@ -236,10 +183,15 @@ export default [
       .addSubcommand((s) => s.setName('program').setDescription('Bugünkü maç saatlerini gösterir'))
       .addSubcommand((s) => s.setName('geçmiş').setDescription('Son oynanan maçları listeler'))
       .addSubcommand((s) => s.setName('detay').setDescription('Bir maçın sonucunu ve sıralamasını gösterir')
-        .addIntegerOption((o) => o.setName('maç-no').setDescription('Maç numarası').setRequired(true)))
+        .addIntegerOption((o) => o.setName('maç-no').setDescription('Maç numarası').setRequired(true).setAutocomplete(true)))
       .addSubcommand((s) => s.setName('envanter').setDescription('Maç kaydından oyuncu envanterini gösterir (yetkili)')
-        .addIntegerOption((o) => o.setName('maç-no').setDescription('Maç numarası').setRequired(true))
-        .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true))),
+        .addIntegerOption((o) => o.setName('maç-no').setDescription('Maç numarası').setRequired(true).setAutocomplete(true))
+        .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true).setAutocomplete(true))),
+    async autocomplete(interaction) {
+      const focused = interaction.options.getFocused(true);
+      if (focused.name === 'maç-no') return interaction.respond(await suggest.matches(focused.value));
+      return suggestPlayers(interaction);
+    },
     async execute(interaction) {
       await interaction.deferReply();
       switch (interaction.options.getSubcommand()) {
