@@ -97,11 +97,37 @@ test('legacy winner string and missing MVP or winner remain supported', () => {
   assert.match(embedOf('match_end', {}).description, /\*\*MVP:\*\* \`—\`/);
 });
 
-test('match_cancelled: ne olduğu ve sıradaki adım birlikte verilir', () => {
-  const e = embedOf('match_cancelled', { slot: '21:00', host: 'Atom', reason: 'yetersiz katılım' });
+test('match_cancelled: maç duyurularıyla aynı düzen, saat, sebep ve sıradaki adım', () => {
+  const e = embedOf('match_cancelled', { slot: '24.12.2026 21:00', host: 'Atom', reason: 'yetersiz katılım' });
   assert.equal(e.color, Colors.danger);
+  assert.match(e.description, /\*\*Maç İptal Edildi\*\*/);
+  assert.match(e.description, /\*\*Planlanan Zaman:\*\* `24\.12\.2026 21:00`/);
+  assert.match(e.description, /\*\*Sebep:\*\* yetersiz katılım/);
   assert.match(e.description, /maç program/);
-  assert.ok(e.fields.some((f) => f.name === 'Sebep'));
+  assert.match(e.description, /Hosted by Atom$/);
+  assert.equal(e.description.split(divider).length, 3, 'iki ayraç');
+  const noSlot = embedOf('match_cancelled', { slot: '-', host: 'Atom' });
+  assert.doesNotMatch(noSlot.description, /Planlanan Zaman/);
+  assert.doesNotMatch(noSlot.description, /Sebep:/);
+});
+
+test('results: plugin süre, oyuncu ve kill sıralaması gönderirse ayraçların arasına eklenir', () => {
+  const e = embedOf('match_end', {
+    winner: 'AtomGamer', mvpName: 'Oyuncu2', hostDiscordId, durationSecs: 4362, participantCount: 24,
+    top: [{ name: 'AtomGamer', kills: 6 }, { name: 'Oyuncu2', kills: 4 }, { name: 'Sifir', kills: 0 }],
+  });
+  assert.equal(e.description,
+    '<:NautilusUHC:1546552489975873640> **NautilusUHC Maç Sonuçları:**\n\n'
+    + `${divider}\n\n`
+    + '<:kazanan:1559164230127722507> **Kazanan:** \`\`AtomGamer\`\`\n'
+    + '<a:mvp:1559164030403219466> **MVP:** \`Oyuncu2\`\n\n'
+    + '<:saat:1559054932211138640> **Süre:** \`1 sa 12 dk\`\n'
+    + '<:bayrak:1541604665064423484> **Oyuncu:** \`24\`\n'
+    + '⚔️ **En Çok Kill:**\n'
+    + '🥇 \`AtomGamer\` — **6** kill\n'
+    + '🥈 \`Oyuncu2\` — **4** kill\n\n'
+    + `${divider}\n\nHosted by <@${hostDiscordId}>`);
+  assert.equal(e.fields, undefined);
 });
 
 /* ---------------- test etiketi ve etiketleme güvenliği ---------------- */

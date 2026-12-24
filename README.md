@@ -42,8 +42,8 @@ TPS/MSPT/bellek/uptime'ı gösterir. Oyun içi ceza/rapor/faz olayları köprü
 - Host oyun içinden maç planlayınca/başlatınca bot **maç kanalına** ayarları içeren
   embed atar (saat TR dilimindedir, ayrıca Discord'un yerel zaman etiketi kullanılır).
 - Maç bitince kazanan, süre, katılımcı sayısı ve en çok kill alanlar aynı kanala düşer.
-- `/maç bilgi` — aktif maç durumu • `/maç program` — günün 3 maç saati (14:00/16:00/20:00 TR)
-- `/maç geçmiş` `/maç detay <no>` — maç arşivi
+- `/maç bilgi` — aktif maç durumu • `/maç program` — bugün planlanan maçlar ve sıradakine geri sayım
+- `/maç geçmiş` — son maçlar; menüden seçilen maçın ayrıntısı yalnız seçene görünür • `/maç detay <no>`
 - `/maç envanter <no> <oyuncu>` — **snapshot sisteminden** oyuncunun ölüm/bitiş anındaki
   envanterini (zırh, hotbar, çanta, ender sandığı, can/açlık/seviye) ayrıntılı gösterir. (Yetkili)
 - `/testhost` (oyun içi) akışı TEST etiketli embed'lerle aynı kanala düşer.
@@ -92,7 +92,10 @@ TPS/MSPT/bellek/uptime'ı gösterir. Oyun içi ceza/rapor/faz olayları köprü
   zirve ELO, ladder sırası (#X / toplam), oynanan/kazanılan maç ve galibiyet oranı,
   kill/ölüm/KD, galibiyet serileri, bağlı Discord hesabı ve aktif MC cezaları.
   Parametresiz kullanınca kendi bağlı hesabını gösterir.
-- `/sıralama elo|galibiyet|kill` — ilk 10 liderlik tablosu (rank kademeleriyle).
+- `/sıralama elo|galibiyet|kill` — ilk 10 liderlik tablosu; tür butonla değişir, kendi yerin de görünür.
+- `/karşılaştır <oyuncu1> [oyuncu2]` — iki oyuncuyu tek tabloda karşılaştırır (ikinci ad boşsa bağlı hesabın).
+- Oyuncu adı ve maç numarası seçeneklerinde **otomatik öneri** vardır (`src/suggest.js`). Çevrimiçi
+  oyuncular yalnız Rehber+ yetkililere önerilir; `/mcunban` ve `/mcunmute` yalnız cezası sürenleri önerir.
 - **Ayarlanabilir rank kademeleri:** `/admin elorank liste|ekle|sil|sıfırla` —
   varsayılan merdiven (plugin EloTier ile birebir): 🟤 Bakır → ⚙️ Demir (1200)
   → 🥇 Altın (1400) → 🟢 Zümrüt (1600) → 💎 Elmas (1800) → ⬛ Netherite (2000).
@@ -148,7 +151,7 @@ TPS/MSPT/bellek/uptime'ı gösterir. Oyun içi ceza/rapor/faz olayları köprü
 
 ### Çekiliş, anket, hatırlatıcı
 - `/çekiliş başlat <süre> <ödül> [kazanan]` — buton katılımlı; `bitir` ve `yenidençek` ile yönetilir.
-- `/anket başlat <soru> <seçenekler;ile;ayrılır> [süre]` — butonlu oylama, canlı sonuç
+- `/anket başlat <soru> <seçenekler;ile;ayrılır> [süre]` — 2-10 seçenekli butonlu oylama, canlı sonuç
   çubukları; `bitir` ile sonuç yayınlanır. Oylar kişi başı tektir, değiştirilebilir.
 - `/hatırlat <süre> <mesaj>` — süre dolunca seni etiketler (restart'a dayanıklı).
 
@@ -160,7 +163,8 @@ TPS/MSPT/bellek/uptime'ı gösterir. Oyun içi ceza/rapor/faz olayları köprü
 - **Automod anahtarı:** `/admin automod aç|kapat`.
 
 ### Yardımcı komutlar
-`/ping` `/sunucubilgi` `/kullanıcıbilgi` `/avatar` `/yardım`
+`/ping` `/sunucubilgi` `/kullanıcıbilgi` `/avatar`
+`/yardım` (konu menülü; içerik kayıtlı komutlardan otomatik üretilir)
 `/duyuru` (bir kanala normal/embed mesaj) `/embed` (tam embed oluşturucu)
 
 ## Kurulum (Coolify)

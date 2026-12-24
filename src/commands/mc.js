@@ -8,6 +8,11 @@ import { addCase } from '../db.js';
 import { parseDuration, formatDuration, formatSeconds, clean, codeText } from '../util.js';
 import { perfEmbed, modHistoryEmbed, modListEmbed, nameList } from '../liveembeds.js';
 import { sendLog } from '../modlog.js';
+import { suggest, suggestPlayers } from '../suggest.js';
+
+/** Ceza kaldırırken yalnız o cezası süren oyuncular önerilir. */
+const suggestPunished = (type) => async (interaction) =>
+  interaction.respond(await suggest.punished(type, interaction.options.getFocused()));
 
 /**
  * Minecraft-side moderation & status. Every command talks to the NautilusUHC
@@ -77,7 +82,7 @@ function playerCmd(name, description, { duration = false, reason = true } = {}) 
     .setName(name)
     .setDescription(description)
     .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
-    .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true));
+    .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true).setAutocomplete(true));
   if (duration) b.addStringOption((o) => o.setName('süre').setDescription('Örn: 10dk, 2sa, 7g (boş = kalıcı)'));
   if (reason) b.addStringOption((o) => o.setName('sebep').setDescription('İşlem sebebi'));
   return b;
@@ -87,31 +92,37 @@ export default [
   {
     tier: Tier.BMOD,
     data: playerCmd('mcban', 'Oyuncuyu Minecraft sunucusundan yasaklar', { duration: true }),
+    autocomplete: suggestPlayers,
     execute: (i) => runModAction(i, 'ban', { allowDuration: true }),
   },
   {
     tier: Tier.BMOD,
     data: playerCmd('mcunban', 'Oyuncunun Minecraft yasağını kaldırır', { reason: false }),
+    autocomplete: suggestPunished('ban'),
     execute: (i) => runModAction(i, 'unban'),
   },
   {
     tier: Tier.MOD,
     data: playerCmd('mcmute', 'Oyuncuyu Minecraft sohbetinde susturur', { duration: true }),
+    autocomplete: suggestPlayers,
     execute: (i) => runModAction(i, 'mute', { allowDuration: true }),
   },
   {
     tier: Tier.MOD,
     data: playerCmd('mcunmute', 'Oyuncunun Minecraft susturmasını kaldırır', { reason: false }),
+    autocomplete: suggestPunished('mute'),
     execute: (i) => runModAction(i, 'unmute'),
   },
   {
     tier: Tier.MOD,
     data: playerCmd('mckick', 'Oyuncuyu Minecraft sunucusundan atar'),
+    autocomplete: suggestPlayers,
     execute: (i) => runModAction(i, 'kick'),
   },
   {
     tier: Tier.MOD,
     data: playerCmd('mcuyar', 'Oyuncuya Minecraft tarafında uyarı verir'),
+    autocomplete: suggestPlayers,
     execute: (i) => runModAction(i, 'warn', { needReason: true }),
   },
 
@@ -196,7 +207,8 @@ export default [
       .setName('mcsicil')
       .setDescription('Oyuncunun Minecraft ceza geçmişini gösterir')
       .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers)
-      .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true)),
+      .addStringOption((o) => o.setName('oyuncu').setDescription('Minecraft oyuncu adı').setRequired(true).setAutocomplete(true)),
+    autocomplete: suggestPlayers,
     async execute(interaction) {
       const player = interaction.options.getString('oyuncu', true).trim();
       await interaction.deferReply();

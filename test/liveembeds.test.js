@@ -62,6 +62,17 @@ test('liveMatchEmbed: aktif maç alanları ve hayatta listesi', () => {
   assert.match(aliveField.value, /KaptanReis/);
 });
 
+test('liveMatchEmbed: özet çubuğu ve göreli PvP sayacı', () => {
+  const grace = JSON.parse(JSON.stringify(ACTIVE_STATUS));
+  grace.match.secondsUntilPvp = 300;
+  const now = Date.parse('2026-12-24T10:00:00Z');
+  const e = liveMatchEmbed(grace, null, { now });
+  assert.match(e.data.description, /▰+▱+ \*\*9\*\* \/ 16 oyuncu hayatta/);
+  assert.match(e.data.description, /Maç süresi \*\*20:50\*\*/);
+  const pvp = e.data.fields.find((f) => f.name === "PvP'ye Kalan");
+  assert.equal(pvp.value, `<t:${Math.floor(now / 1000) + 300}:R>`);
+});
+
 test('teamsEmbed: FFA ve dolu kadro halleri', () => {
   const ffa = teamsEmbed({ ok: true, ffa: true, teamSize: 1, teams: [] });
   assert.match(ffa.data.description, /FFA/);

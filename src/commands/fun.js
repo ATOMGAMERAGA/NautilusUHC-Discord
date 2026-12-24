@@ -3,12 +3,12 @@ import {
   MessageFlags,
 } from 'discord.js';
 import { Tier } from '../permissions.js';
-import { okEmbed, errEmbed, baseEmbed, neutralEmbed, brandFooter, Colors } from '../embeds.js';
+import { okEmbed, errEmbed, neutralEmbed, fit } from '../embeds.js';
 import { giveaways, polls, scheduleTask, addCase } from '../db.js';
-import { endGiveaway, endPoll, pollResultEmbed } from '../scheduler.js';
+import { endGiveaway, endPoll, giveawayEmbed, pollLiveEmbed } from '../scheduler.js';
 import { parseDuration, formatDuration, discordTime, clean } from '../util.js';
 
-const MAX_POLL_OPTIONS = 4;
+const MAX_POLL_OPTIONS = 10;
 
 export default [
   {
@@ -42,17 +42,7 @@ export default [
         const endsAt = Date.now() + durationMs;
 
         const id = giveaways.create(interaction.channel.id, prize, winnerCount, endsAt, interaction.user.id);
-        const embed = baseEmbed(Colors.brand)
-          .setTitle(`🎉 Çekiliş — ${clean(prize, 100)}`)
-          .setDescription(`Katılmak için aşağıdaki butona tıkla. Kazananlar ${discordTime(endsAt, 'R')} açıklanacak.`)
-          .addFields(
-            { name: 'Ödül', value: clean(prize, 200), inline: true },
-            { name: 'Kazanan sayısı', value: String(winnerCount), inline: true },
-            { name: 'Bitiş', value: discordTime(endsAt, 'f'), inline: true },
-            { name: 'Düzenleyen', value: `${interaction.user}`, inline: true },
-          )
-          .setFooter(brandFooter(`Çekiliş #${id}`))
-          .setTimestamp();
+        const embed = giveawayEmbed(giveaways.get(id));
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId(`gw:join:${id}`).setEmoji('🎉')
             .setLabel('Katıl').setStyle(ButtonStyle.Primary),
@@ -118,7 +108,7 @@ export default [
       .addSubcommand((s) => s.setName('başlat').setDescription('Butonlu anket başlatır')
         .addStringOption((o) => o.setName('soru').setDescription('Anket sorusu').setRequired(true))
         .addStringOption((o) => o.setName('seçenekler')
-          .setDescription('Seçenekleri ; ile ayır (2-4 adet). Örn: Evet;Hayır;Kararsızım').setRequired(true))
+          .setDescription('Seçenekleri ; ile ayır (2-10 adet). Örn: Evet;Hayır;Kararsızım').setRequired(true))
         .addStringOption((o) => o.setName('süre').setDescription('Otomatik bitiş (örn: 1sa, 1g) — boş = manuel')))
       .addSubcommand((s) => s.setName('bitir').setDescription('Bir anketi bitirir ve sonuçları gösterir')
         .addIntegerOption((o) => o.setName('anket-no').setDescription('Anket numarası').setRequired(true))),
@@ -150,19 +140,18 @@ export default [
         }
 
         const id = polls.create(interaction.channel.id, question, options, endsAt);
-        const embed = baseEmbed(Colors.info)
-          .setTitle(`📊 ${clean(question, 200)}`)
-          .setDescription(options.map((o, i) => `**${i + 1}.** ${clean(o, 80)}`).join('\n')
-            + (endsAt ? `\n\nOylama ${discordTime(endsAt, 'R')} kapanıyor.` : ''))
-          .setFooter(brandFooter(`Anket #${id}`, 'Oy vermek için numaralara tıkla'));
-        const row = new ActionRowBuilder().addComponents(
-          options.map((o, i) => new ButtonBuilder()
-            .setCustomId(`poll:vote:${id}:${i}`)
-            .setLabel(`${i + 1}`)
-            .setStyle(ButtonStyle.Secondary)),
-        );
+        const embed = pollLiveEmbed(polls.get(id));
+        // Butonda seçeneğin kendisi yazar; numarayı kartla eşleştirmek gerekmez.
+        const buttons = options.map((o, i) => new ButtonBuilder()
+          .setCustomId(`poll:vote:${id}:${i}`)
+          .setLabel(fit(`${i + 1}. ${o}`, 80))
+          .setStyle(ButtonStyle.Secondary));
+        const rows = [];
+        for (let i = 0; i < buttons.length; i += 5) {
+          rows.push(new ActionRowBuilder().addComponents(buttons.slice(i, i + 5)));
+        }
         const msg = await interaction.channel.send({
-          embeds: [embed], components: [row], allowedMentions: { parse: [] },
+          embeds: [embed], components: rows, allowedMentions: { parse: [] },
         });
         polls.setMessage(id, msg.id);
         if (endsAt) scheduleTask('poll_end', endsAt, { pollId: id });

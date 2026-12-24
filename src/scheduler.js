@@ -2,7 +2,8 @@ import { config } from './config.js';
 import { dueTasks, finishTask, giveaways, polls, addCase } from './db.js';
 import { baseEmbed, brandFooter, Colors } from './embeds.js';
 import { sendLog } from './modlog.js';
-import { clean, mentionUsers } from './util.js';
+import { clean, discordTime, mentionUsers } from './util.js';
+import { progressBar } from './visuals.js';
 
 /**
  * Persistent scheduler: tasks live in SQLite, so timed actions (tempban unbans,
@@ -22,6 +23,20 @@ function pickWinners(entries, count) {
     winners.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   }
   return winners;
+}
+
+/** Süren çekiliş kartı; her katılımda güncel katılımcı sayısıyla yeniden kurulur. */
+export function giveawayEmbed(gw, entryCount = 0) {
+  return baseEmbed(Colors.brand)
+    .setTitle(`🎉 Çekiliş — ${clean(gw.prize, 100)}`)
+    .setDescription(`Katılmak için aşağıdaki butona tıkla. Kazananlar ${discordTime(gw.ends_at, 'R')} açıklanacak.`)
+    .addFields(
+      { name: 'Kazanan sayısı', value: String(gw.winner_count), inline: true },
+      { name: 'Katılımcı', value: String(entryCount), inline: true },
+      { name: 'Bitiş', value: discordTime(gw.ends_at, 'f'), inline: true },
+      { name: 'Düzenleyen', value: `<@${gw.created_by}>`, inline: true },
+    )
+    .setFooter(brandFooter(`Çekiliş #${gw.id}`));
 }
 
 /** Ends a giveaway, edits its message and announces winners. */
@@ -68,19 +83,30 @@ export async function endGiveaway(client, id, { reroll = false } = {}) {
 /* Polls                                                               */
 /* ------------------------------------------------------------------ */
 
-export function pollResultEmbed(poll) {
+export function pollResultEmbed(poll, { final = false } = {}) {
   const counts = polls.counts(poll.id);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const best = Math.max(0, ...Object.values(counts));
   const lines = poll.options.map((opt, i) => {
     const n = counts[i] ?? 0;
     const pct = total === 0 ? 0 : Math.round((n / total) * 100);
-    const bar = '█'.repeat(Math.round(pct / 10)).padEnd(10, '░');
-    return `**${i + 1}.** ${clean(opt, 80)}\n\`${bar}\` ${n} oy (%${pct})`;
+    const won = final && n > 0 && n === best;
+    return `${won ? '🏆' : `**${i + 1}.**`} ${won ? `**${clean(opt, 80)}**` : clean(opt, 80)}\n`
+      + `${progressBar(n, total)} ${n} oy (%${pct})`;
   });
   return baseEmbed(Colors.info)
     .setTitle(`📊 ${clean(poll.question, 200)}`)
     .setDescription(lines.join('\n'))
     .setFooter(brandFooter(`Anket #${poll.id}`, `${total} oy`));
+}
+
+/** Süren anket kartı: sonuç çubukları + kapanış zamanı (ilk mesaj ve oy sonrası). */
+export function pollLiveEmbed(poll) {
+  const embed = pollResultEmbed(poll);
+  if (poll.ends_at) {
+    embed.setDescription(`${embed.data.description}\n\nOylama ${discordTime(poll.ends_at, 'R')} kapanıyor.`);
+  }
+  return embed;
 }
 
 /** Ends a poll and replaces its message with final results. */
@@ -91,7 +117,7 @@ export async function endPoll(client, id) {
   const channel = await client.channels.fetch(poll.channel_id).catch(() => null);
   if (!channel?.isTextBased() || !poll.message_id) return;
   const msg = await channel.messages.fetch(poll.message_id).catch(() => null);
-  const embed = pollResultEmbed(poll).setTitle(`📊 Anket Bitti — ${clean(poll.question, 180)}`);
+  const embed = pollResultEmbed(poll, { final: true }).setTitle(`📊 Anket Bitti — ${clean(poll.question, 180)}`);
   if (msg) await msg.edit({ embeds: [embed], components: [] }).catch(() => null);
   else await channel.send({ embeds: [embed] }).catch(() => null);
 }

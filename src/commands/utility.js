@@ -1,74 +1,43 @@
-import { SlashCommandBuilder, ChannelType, MessageFlags } from 'discord.js';
+import {
+  SlashCommandBuilder, ChannelType, MessageFlags, ActionRowBuilder, StringSelectMenuBuilder,
+  ButtonBuilder, ButtonStyle,
+} from 'discord.js';
+import { config } from '../config.js';
+import { helpEmbed, helpTopics } from '../help.js';
 import { Tier, tierOf, tierName } from '../permissions.js';
 import { baseEmbed, brandFooter, Colors, Assets, Brand } from '../embeds.js';
 import { discordTime, codeText } from '../util.js';
 
 /**
  * Genel amaçlı komutlar + iki referans ekranı:
- *  /yardım   → botun komutları, yetki kademesine göre filtrelenmiş
+ *  /yardım   → botun komutları, yetki kademesine göre (içerik: help.js)
  *  /komutlar → Minecraft sunucusundaki plugin komutları
  *
  * Her ikisi de "duvar metin" değil, kategorilere ayrılmış kısa listelerdir:
  * kullanıcı aradığı komutu tarayarak bulabilmelidir.
  */
 
-/** /yardım grupları. `min` alanı grubun görünmesi için gereken kademedir. */
-const HELP_GROUPS = [
-  {
-    min: Tier.MEMBER,
-    name: '🌍 Genel',
-    value: '`/yardım` `/ping` `/sunucubilgi` `/kullanıcıbilgi` `/avatar` `/hatırlat`',
-  },
-  {
-    min: Tier.MEMBER,
-    name: '⛏️ Minecraft & Profil',
-    value: '`/link` — Minecraft hesabını bağla veya durumu gör\n'
-      + '`/profil` — ELO, rank ve maç istatistikleri\n'
-      + '`/sıralama` — ELO / galibiyet / kill tablosu\n'
-      + '`/mcdurum` — sunucu ve maç durumu\n'
-      + '`/komutlar` — oyun içi plugin komutları',
-  },
-  {
-    min: Tier.MEMBER,
-    name: '⚔️ Maçlar',
-    value: '`/maç bilgi|canlı|program|geçmiş|detay` — maç bilgileri\n'
-      + '`/takımlar` `/sıra` `/senaryolar` — kadro, kuyruk ve senaryolar\n'
-      + '`/maç-bildirim` — maç başlarken DM bildirimi',
-  },
-  {
-    min: Tier.MEMBER,
-    name: '🎫 Destek',
-    value: '`/destek aç` — yetkililere ulaş\n`/destek kapat` — talebini kapat',
-  },
-  {
-    min: Tier.REHBER,
-    name: '🧭 Rehber',
-    value: '`/sicil` `/uyarılar` `/not liste` — kullanıcı geçmişi\n'
-      + '`/mconline` `/sunucuperf` `/sağlık` — sunucu ve bot durumu\n'
-      + '`/maç envanter` `/anket` `/destek listele|bilgi|ata|öncelik`',
-  },
-  {
-    min: Tier.MOD,
-    name: '🛡️ Mod',
-    value: '`/uyar` `/mute` `/unmute` `/kick` `/nick` `/not ekle`\n'
-      + '`/sil` `/kilit` `/yavaşmod` `/çekiliş`\n'
-      + '`/mcmute` `/mcunmute` `/mckick` `/mcuyar` `/mcsicil` `/mcbanlist` `/mcmutelist`\n'
-      + '`/linkler` `/linkbilgi` `/linkgecmisi` — hesap bağlantılarını incele',
-  },
-  {
-    min: Tier.BMOD,
-    name: '⚔️ Baş Mod',
-    value: '`/ban` `/unban` `/softban` `/uyarısil` `/lockdown`\n'
-      + '`/mcban` `/mcunban` `/destek karaliste`',
-  },
-  {
-    min: Tier.ADMIN,
-    name: '👑 Admin',
-    value: '`/rolver` `/rolal` `/duyuru` `/embed`\n'
-      + '`/unlink` — hesap bağlantısını onayla kaldır (`/kayıtsil` eski kısayol)\n'
-      + '`/admin` — kanal, koruma, destek, rol ve ELO ayarları',
-  },
-];
+/** /yardım mesajı: kart + konu menüsü (components.js 'yardim' de kullanır). */
+export function helpPayload(member, topicId = null) {
+  const tier = tierOf(member);
+  const menu = new StringSelectMenuBuilder().setCustomId('yardim').setPlaceholder('Konu seç')
+    .addOptions(
+      { label: 'Genel bakış', value: 'tumu', emoji: '📖', default: !topicId || topicId === 'tumu' },
+      ...helpTopics(tier).map((t) => ({
+        label: t.name, value: t.id, emoji: t.emoji,
+        description: `${t.entries.length} komut`, default: t.id === topicId,
+      })),
+    );
+  return {
+    embeds: [helpEmbed(tier, topicId)],
+    components: [
+      new ActionRowBuilder().addComponents(menu),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Web sitesi').setURL(config.siteUrl),
+      ),
+    ],
+  };
+}
 
 /** /komutlar ekranı: oyun içi plugin komutları, kategori kategori. */
 const MC_COMMAND_GROUPS = [
@@ -135,7 +104,9 @@ export default [
           .setTitle('🏓 Pong')
           .addFields(
             { name: 'Mesaj gecikmesi', value: `${rtt} ms`, inline: true },
-            { name: 'API gecikmesi', value: `${api} ms`, inline: true },
+            // Bağlantı yeni kurulduysa discord.js -1 döner.
+            { name: 'API gecikmesi', value: api >= 0 ? `${api} ms` : 'ölçülüyor', inline: true },
+            { name: 'Açılış', value: discordTime(Date.now() - process.uptime() * 1000, 'R'), inline: true },
           )],
       });
     },
@@ -236,16 +207,7 @@ export default [
     tier: Tier.MEMBER,
     data: new SlashCommandBuilder().setName('yardım').setDescription('Kullanabileceğin bot komutlarını listeler'),
     async execute(interaction) {
-      const tier = tierOf(interaction.member);
-      const groups = HELP_GROUPS.filter((g) => tier >= g.min).map(({ name, value }) => ({ name, value }));
-      const embed = baseEmbed(Colors.brand)
-        .setTitle(`📖 ${Brand.community} — Bot Komutları`)
-        .setThumbnail(Assets.mark)
-        .setDescription('Aşağıda yetki kademene açık komutlar var. '
-          + 'Oyun içi komutlar için `/komutlar` kullanabilirsin.')
-        .addFields(groups)
-        .setFooter(brandFooter(`Yetki kademen: ${tierName(tier)}`));
-      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+      return interaction.reply({ ...helpPayload(interaction.member), flags: MessageFlags.Ephemeral });
     },
   },
 ];

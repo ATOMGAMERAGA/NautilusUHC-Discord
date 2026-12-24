@@ -1,9 +1,10 @@
 import {
-  baseEmbed, emptyEmbed, bridgeErrorEmbed, Colors, Assets, Brand,
+  baseEmbed, emptyEmbed, bridgeErrorEmbed, brandFooter, Colors, Assets, Brand,
 } from './embeds.js';
 import {
-  formatSeconds, formatDuration, trDateTime, clean, codeText,
+  formatSeconds, formatDuration, trDateTime, discordTime, clean, codeText,
 } from './util.js';
+import { progressBar } from './visuals.js';
 
 /**
  * Köprü verisinden embed üreten SAF modül — yalnız embeds/util'e bağımlıdır,
@@ -29,8 +30,16 @@ export function nameList(names, { limit = 40, max = 1000 } = {}) {
 /** Sağlık göstergesi noktası. */
 const dot = (ok, warn = false) => (ok ? '🟢' : warn ? '🟡' : '🔴');
 
+/** "▰▰▰▱▱ 9/16 hayatta" — canlı maç özet satırı. */
+export function aliveLine(alive, total) {
+  const a = Number(alive);
+  const t = Number(total);
+  if (!Number.isFinite(a) || !Number.isFinite(t) || t <= 0) return null;
+  return `${progressBar(a, t)} **${a}** / ${t} oyuncu hayatta`;
+}
+
 /** `/maç canlı`: sunucu + aktif maç durumunun canlı skorboardu. */
-export function liveMatchEmbed(status, current) {
+export function liveMatchEmbed(status, current, { now = Date.now() } = {}) {
   if (!status?.ok) return bridgeErrorEmbed(status, { context: 'sunucu durumu' });
 
   const match = status.match ?? {};
@@ -42,20 +51,24 @@ export function liveMatchEmbed(status, current) {
     );
   }
 
+  const summary = [
+    aliveLine(match.aliveCount, match.participantCount),
+    `⏱️ Maç süresi **${formatSeconds(match.elapsedSecs ?? 0)}**`,
+  ].filter(Boolean).join('\n');
+
   const e = baseEmbed(Colors.success)
     .setTitle('⚔️ Canlı Maç')
+    .setDescription(summary)
     .setThumbnail(Assets.item.diamondSword)
     .addFields(
       { name: 'Aşama', value: clean(match.state ?? '—', 40), inline: true },
-      { name: 'Hayatta', value: `**${match.aliveCount ?? '?'}** / ${match.participantCount ?? '?'}`, inline: true },
-      { name: 'Geçen Süre', value: formatSeconds(match.elapsedSecs ?? 0), inline: true },
     );
 
   if (match.secondsUntilPvp > 0) {
-    e.addFields({ name: "PvP'ye Kalan", value: formatSeconds(match.secondsUntilPvp), inline: true });
+    e.addFields({ name: "PvP'ye Kalan", value: discordTime(now + match.secondsUntilPvp * 1000, 'R'), inline: true });
   }
   if (match.secondsUntilHeal > 0) {
-    e.addFields({ name: "Heal'e Kalan", value: formatSeconds(match.secondsUntilHeal), inline: true });
+    e.addFields({ name: "Heal'e Kalan", value: discordTime(now + match.secondsUntilHeal * 1000, 'R'), inline: true });
   }
   if (match.borderSize != null) {
     e.addFields({ name: 'Border', value: `±${match.borderSize}`, inline: true });
@@ -64,14 +77,14 @@ export function liveMatchEmbed(status, current) {
     e.addFields({ name: 'Mod', value: match.teamSize > 1 ? `To${match.teamSize}` : 'FFA (Solo)', inline: true });
   }
   if (match.scenarios?.length) {
-    e.addFields({ name: 'Senaryolar', value: clean(match.scenarios.join(', '), 300), inline: true });
+    e.addFields({ name: 'Senaryolar', value: clean(match.scenarios.join(', '), 300), inline: false });
   }
 
   const alive = current?.ok ? current.alive : null;
   if (alive?.length) {
     e.addFields({ name: `Hayatta Kalanlar (${alive.length})`, value: nameList(alive) });
   }
-  return e;
+  return e.setFooter(brandFooter('Yenile butonuyla güncel durumu al')).setTimestamp(new Date(now));
 }
 
 /** `/takımlar`: aktif maç takım kadroları. */
@@ -237,6 +250,8 @@ export function statusBoardEmbed(status, perf) {
       { name: 'Maç', value: match.active ? `⚔️ ${clean(match.state ?? 'devam ediyor', 30)}` : '💤 Aktif maç yok', inline: true },
     );
   if (match.active) {
+    const bar = aliveLine(match.aliveCount, match.participantCount);
+    if (bar) e.setDescription(bar);
     e.addFields(
       { name: 'Hayatta', value: `**${match.aliveCount ?? '?'}** / ${match.participantCount ?? '?'}`, inline: true },
       { name: 'Geçen Süre', value: formatSeconds(match.elapsedSecs ?? 0), inline: true },

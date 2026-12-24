@@ -5,6 +5,7 @@ import { config, logConfigIssues } from './config.js';
 import { hasTier, tierName } from './permissions.js';
 import { errEmbed, failureEmbed } from './embeds.js';
 import { resolveComponent } from './components.js';
+import { setHelpCommands } from './help.js';
 import { registerGuard } from './security/guard.js';
 import { registerAutomod } from './security/automod.js';
 import { registerMessageLog } from './security/msglog.js';
@@ -42,6 +43,7 @@ const allCommands = [
   ...moderation, ...mc, ...mac, ...link, ...linkadmin, ...admin, ...utility, ...stats, ...fun, ...destek,
   ...bildirim, ...saglik, ...teamadmin, ...testses,
 ];
+setHelpCommands(allCommands);
 const commandMap = new Map(allCommands.map((c) => [c.data.name, c]));
 
 const client = new Client({

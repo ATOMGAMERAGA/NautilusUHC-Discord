@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { getSetting, processedEvents } from './db.js';
 import { baseEmbed, brandFooter, Colors, Assets, Brand } from './embeds.js';
 import { formatSeconds, clean, codeText } from './util.js';
-import { buildMatchAnnouncement } from './matchannouncements.js';
+import { buildMatchAnnouncement, buildCancelledAnnouncement } from './matchannouncements.js';
 import { bridgeQueue, MAX_POLL_WAIT_MS, ANONYMOUS_INSTANCE_PREFIX } from './bridgequeue.js';
 import { publicStats } from './statsproxy.js';
 import { serveResourcePack } from './resourcepack.js';
@@ -220,18 +220,6 @@ const testTitle = (_test, title) => title;
 
 function eventEmbed(type, data, test) {
   switch (type) {
-    case 'match_cancelled':
-      return baseEmbed(Colors.danger)
-        .setTitle(testTitle(test, '❌ Maç İptal Edildi'))
-        .setThumbnail(Assets.block.cobweb)
-        .setDescription(`**${clean(data.slot ?? '?', 20)}** saatindeki maç oynanmayacak.`
-          + '\nSonraki saatler için `/maç program` kullanabilirsin.')
-        .addFields(
-          { name: 'Host', value: clean(data.host ?? '—', 30), inline: true },
-          ...(data.reason ? [{ name: 'Sebep', value: clean(data.reason, 500), inline: true }] : []),
-        )
-        .setTimestamp();
-
     case 'message':
       return baseEmbed(test ? Colors.warn : Colors.brand)
         .setTitle(clean(data.title ?? Brand.community, 200))
@@ -339,6 +327,7 @@ function eventEmbed(type, data, test) {
 export function buildAnnouncement(type, data = {}, test = false, options = {}) {
   const match = buildMatchAnnouncement(type, data, test, options);
   if (match) return match;
+  if (type === 'match_cancelled') return buildCancelledAnnouncement(data);
   const embed = eventEmbed(type, data, test);
   return embed ? { content: undefined, embeds: [embed], allowedMentions: { parse: [] } } : null;
 }
