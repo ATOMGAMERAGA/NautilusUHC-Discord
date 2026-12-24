@@ -4,7 +4,7 @@ import {
 } from 'discord.js';
 import { Tier } from '../permissions.js';
 import {
-  okEmbed, errEmbed, baseEmbed, brandFooter, Colors, Assets, Brand, bridgeErrorEmbed,
+  okEmbed, errEmbed, baseEmbed, brandFooter, Colors, bridgeErrorEmbed,
 } from '../embeds.js';
 import { getSetting, setSetting, addCase } from '../db.js';
 import { config } from '../config.js';
@@ -19,7 +19,8 @@ import {
 import { raidSettings } from '../security/raid.js';
 import { parseDuration, formatDuration } from '../util.js';
 import { mcapi } from '../mcapi.js';
-import { ticketPanelComponents } from '../tickets.js';
+import { ticketPanelComponents, ticketMaxOpen } from '../tickets.js';
+import { linkPanelEmbed, rolePanelEmbed, ticketPanelEmbed } from '../noticeembeds.js';
 import { TICKET_TYPES } from '../ticketcore.js';
 import { openMessageStudio } from '../messagestudio.js';
 import { sampleMatchAnnouncements } from '../matchannouncements.js';
@@ -193,10 +194,7 @@ async function handleRolePanel(interaction) {
   }
 
   const title = interaction.options.getString('başlık') ?? '🎭 Rol Seçimi';
-  const embed = baseEmbed(Colors.brand)
-    .setTitle(clean(title, 200))
-    .setDescription('İstediğin rolü almak için butona tıkla. Tekrar tıklayınca rol geri alınır.')
-    .addFields({ name: 'Roller', value: roles.map((r) => `• ${r}`).join('\n') });
+  const embed = rolePanelEmbed(title, roles);
   const row = new ActionRowBuilder().addComponents(
     roles.map((r) => new ButtonBuilder()
       .setCustomId(`role:${r.id}`)
@@ -508,17 +506,7 @@ export default [
 
       if (sub === 'ticketpanel') {
         const channel = interaction.options.getChannel('kanal', true);
-        const embed = baseEmbed(Colors.brand)
-          .setTitle('🎫 Destek Talebi Aç')
-          .setThumbnail(Assets.mark)
-          .setDescription('Bir sorun mu yaşıyorsun? Aşağıdaki menüden konunu seç, açılan forma kısa bir '
-            + 'açıklama yaz — sana özel bir destek kanalı açılır.')
-          .addFields({
-            name: 'Bilmen gerekenler',
-            value: '• Talebini yalnızca sen ve yetkililer görebilir.\n'
-              + '• Aynı anda bir açık talebin olabilir.\n'
-              + '• Kapanışta konuşmanın kaydı sana DM olarak gönderilir.',
-          });
+        const embed = ticketPanelEmbed({ maxOpen: ticketMaxOpen() });
         await channel.send({
           embeds: [embed], components: ticketPanelComponents(), allowedMentions: { parse: [] },
         });
@@ -542,25 +530,7 @@ export default [
             flags: MessageFlags.Ephemeral,
           });
         }
-        const embed = baseEmbed(Colors.brand)
-          .setTitle('🔗 Minecraft Hesabını Bağla')
-          .setThumbnail(Assets.item.enderPearl)
-          .setImage(Assets.wordmarkScene)
-          .setDescription(`Maçlara katılmak ve istatistik biriktirmek için hesabını bağlaman gerekiyor. `
-            + 'İki dakikadan kısa sürer.')
-          .addFields(
-            {
-              name: 'Üç adımda bağla',
-              value: `**1.** \`${Brand.domain}\` sunucusuna gir ve sohbete \`/link\` yaz.\n`
-                + '**2.** Sana verilen tek kullanımlık kodu kopyala.\n'
-                + '**3.** Aşağıdaki **Hesap Bağla** butonuna tıklayıp kodu gir.',
-            },
-            {
-              name: 'Zaten bağladıysan',
-              value: '`/link` komutu hangi hesapla eşleştiğini gösterir. '
-                + 'Bir yanlışlık varsa `/destek aç` ile talep oluşturabilirsin.',
-            },
-          );
+        const embed = linkPanelEmbed();
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('link:open').setLabel('Hesap Bağla').setEmoji('🔗').setStyle(ButtonStyle.Primary),
         );

@@ -210,6 +210,7 @@ export default [
         userId: interaction.user.id,
         channelId: interaction.channel.id,
         message,
+        createdAt: Date.now(),
       });
       return interaction.reply({
         embeds: [okEmbed(`${discordTime(dueAt, 'R')} bu kanalda seni etiketleyeceğim.\n> ${clean(message, 200)}`,

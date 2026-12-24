@@ -2,6 +2,7 @@ import { verifyLinkCode } from './linkflow.js';
 import { okEmbed, errEmbed, warnEmbed } from './embeds.js';
 import { clean } from './util.js';
 import { linkEffects, linkCreatedEffects } from './linkeffects.js';
+import { linkedEmbed } from './noticeembeds.js';
 import { resetStatsCache } from './statsproxy.js';
 
 /**
@@ -60,8 +61,7 @@ export async function handleLinkModal(interaction, {
   const changed = decision.created || decision.replay;
   await safeEdit(interaction, {
     embeds: [changed
-      ? okEmbed(`Minecraft hesabın **${mc}** ile eşleştirildi.\n`
-        + 'Artık Nautilus maçlarına katılabilir, profilini `/profil` ile görebilirsin.', '🔗 Hesap Bağlandı')
+      ? linkedEmbed(decision.mc ?? '?')
       : okEmbed(`Discord hesabın zaten **${mc}** hesabına bağlı; değişiklik yapılmadı.`, '🔗 Hesabın Zaten Bağlı')],
   }, logger, decision.requestId);
 

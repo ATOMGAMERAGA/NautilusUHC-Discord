@@ -3,6 +3,7 @@ import { dueTasks, finishTask, giveaways, polls, addCase } from './db.js';
 import { baseEmbed, brandFooter, Colors } from './embeds.js';
 import { sendLog } from './modlog.js';
 import { clean, discordTime, mentionUsers } from './util.js';
+import { giveawayResultEmbed, reminderEmbed } from './noticeembeds.js';
 import { progressBar } from './visuals.js';
 
 /**
@@ -51,19 +52,7 @@ export async function endGiveaway(client, id, { reroll = false } = {}) {
   if (!channel?.isTextBased()) return winners;
 
   const mention = winners.length ? winners.map((w) => `<@${w}>`).join(', ') : null;
-  const resultEmbed = baseEmbed(winners.length ? Colors.success : Colors.neutral)
-    .setTitle('🎉 Çekiliş Sonuçlandı')
-    .setDescription(`Ödül: **${clean(gw.prize, 100)}**`)
-    .addFields(
-      {
-        name: winners.length > 1 ? 'Kazananlar' : 'Kazanan',
-        value: mention ?? 'Katılım olmadığı için kazanan çıkmadı.',
-        inline: false,
-      },
-      { name: 'Katılımcı', value: String(entries.length), inline: true },
-    )
-    .setFooter(brandFooter(`Çekiliş #${gw.id}`))
-    .setTimestamp();
+  const resultEmbed = giveawayResultEmbed(gw, winners, entries.length);
 
   if (gw.message_id) {
     const msg = await channel.messages.fetch(gw.message_id).catch(() => null);
@@ -72,7 +61,7 @@ export async function endGiveaway(client, id, { reroll = false } = {}) {
   // Kazananlar duyuruda etiketlenir; ödül metni yetkili girdisi olduğu için
   // yalnız bu kullanıcıların etiketlenmesine izin verilir.
   await channel.send({
-    content: mention ? `Tebrikler ${mention}!` : undefined,
+    content: mention ? `🎉 Tebrikler ${mention}, çekilişi kazandın${winners.length > 1 ? 'ız' : ''}!` : undefined,
     embeds: [resultEmbed],
     allowedMentions: mentionUsers(winners),
   }).catch(() => null);
@@ -150,9 +139,7 @@ async function runTask(client, task) {
     if (channel?.isTextBased()) {
       await channel.send({
         content: `<@${data.userId}>`,
-        embeds: [baseEmbed(Colors.info)
-          .setTitle('⏰ Hatırlatma')
-          .setDescription(clean(data.message, 1000))],
+        embeds: [reminderEmbed(data)],
         allowedMentions: mentionUsers(data.userId),
       }).catch(() => null);
     }

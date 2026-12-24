@@ -37,6 +37,20 @@ export function formatDuration(ms) {
   return parts.length ? parts.join(' ') : '0sn';
 }
 
+/** Cümle içinde okunan süre: "1 gün 2 saat". */
+export function longDuration(ms) {
+  if (ms == null || ms <= 0) return 'kalıcı';
+  const units = [['gün', 86_400_000], ['saat', 3_600_000], ['dakika', 60_000], ['saniye', 1000]];
+  const parts = [];
+  let rest = ms;
+  for (const [name, size] of units) {
+    const n = Math.floor(rest / size);
+    rest %= size;
+    if (n && (name !== 'saniye' || !parts.length)) parts.push(`${n} ${name}`);
+  }
+  return parts.join(' ') || '0 saniye';
+}
+
 /** Formats seconds as mm:ss / h:mm:ss for match durations. */
 export function formatSeconds(totalSecs) {
   const s = Math.max(0, Math.floor(totalSecs));

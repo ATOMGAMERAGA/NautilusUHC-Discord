@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { getSetting } from './db.js';
 import { baseEmbed, Colors, Assets, Brand } from './embeds.js';
 import { mentionUsers } from './util.js';
+import { linkSteps } from './noticeembeds.js';
 
 /** Varsayılan otorol — /admin otorol ile değiştirilebilir/kapatılabilir. */
 const DEFAULT_AUTOROLE_ID = '1522154206285271102';
@@ -20,9 +21,8 @@ export function welcomePayload(member) {
     .addFields(
       {
         name: '🚀 Başlarken',
-        value: `**1.** \`${Brand.domain}\` sunucusuna gir ve sohbete \`/link\` yaz.\n`
-          + `**2.** Aldığın kodu ${linkChannel} kanalındaki **Hesap Bağla** butonuna gir.\n`
-          + '**3.** `/maç program` ile sıradaki UHC maçının saatini gör.',
+        value: `${linkSteps(`${linkChannel} kanalındaki **Hesap Bağla** butonuna bas ve kodu gir.`)}\n`
+          + '**4.** `/maç program` ile sıradaki UHC maçının saatine bak.',
       },
       {
         name: '💡 İşine yarayacak komutlar',

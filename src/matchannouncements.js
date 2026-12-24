@@ -2,7 +2,7 @@ import { baseEmbed, Colors, Brand } from './embeds.js';
 import { clean, codeText } from './util.js';
 
 const MATCH_TYPES = ['match_scheduled', 'match_start', 'match_end'];
-const DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
+export const DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 let dateFormatter;
 
@@ -27,7 +27,7 @@ function openingTime(data, now) {
   return `${Number(start.day)} ${MONTHS[Number(start.month) - 1]}, Saat ${time}`;
 }
 
-function hostLabel(data) {
+export function hostLabel(data) {
   const id = String(data.hostDiscordId ?? '').trim();
   if (/^\d{17,20}$/.test(id)) return `<@${id}>`;
   return clean(codeText(data.host ?? data.hostName, 80), 100);

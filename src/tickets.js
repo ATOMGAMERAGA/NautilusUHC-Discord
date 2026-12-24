@@ -11,8 +11,9 @@ import {
   baseEmbed, okEmbed, errEmbed, warnEmbed, neutralEmbed, brandFooter, failureEmbed, Colors,
 } from './embeds.js';
 import { Tier, tierOf } from './permissions.js';
+import { ticketClosedDm } from './noticeembeds.js';
 import { sendLog, logChannelId } from './modlog.js';
-import { trDateTime, clean, mentionUsers } from './util.js';
+import { trDateTime, discordTime, clean, mentionUsers } from './util.js';
 import {
   TICKET_TYPES, ticketTypeLabel, STATUS_LABELS, PRIORITY_LABELS, PRIORITIES,
   applyTransition, nextPriority, slaState, renderTranscript, checkOpenAllowed,
@@ -56,6 +57,11 @@ function slaOverrides() {
     if (Number.isFinite(v) && v > 0) out[p] = v;
   }
   return out;
+}
+
+/** Kişi başı açık talep sınırı (panel metni de bunu yazar). */
+export function ticketMaxOpen() {
+  return intSetting('ticket_max_open', DEFAULT_MAX_OPEN);
 }
 
 /* ------------------------------------------------------------------ */
@@ -127,10 +133,17 @@ export function buildTicketEmbed(ticket) {
         value: ticket.assignee_id ? `<@${ticket.assignee_id}>` : '_Henüz üstlenilmedi_',
         inline: true,
       },
-      { name: 'Açılış', value: trDateTime(ticket.created_at), inline: true },
+      { name: 'Açılış', value: discordTime(ticket.created_at, 'R'), inline: true },
     );
   if (ticket.reopen_count > 0) {
     embed.addFields({ name: 'Yeniden açılma', value: `${ticket.reopen_count} kez`, inline: true });
+  }
+  if (ticket.status === 'open' && !ticket.assignee_id) {
+    embed.addFields({
+      name: 'Yetkili beklerken',
+      value: 'Ekran görüntüsü, video veya aklına gelen ayrıntıları buraya yazabilirsin. '
+        + 'Bir yetkili talebini üstlendiğinde burada haber verilir.',
+    });
   }
   return embed.setFooter(brandFooter(`Talep #${ticket.id}`));
 }
@@ -182,7 +195,7 @@ function openGate(userId) {
   return checkOpenAllowed({
     blacklisted: Boolean(ticketBlacklist.get(userId)),
     openCount: ticketsV2.openByUser(userId).length,
-    maxOpen: intSetting('ticket_max_open', DEFAULT_MAX_OPEN),
+    maxOpen: ticketMaxOpen(),
     lastOpenAt: ticketsV2.lastCreatedAt(userId),
     cooldownMinutes: intSetting('ticket_cooldown_minutes', DEFAULT_COOLDOWN_MINUTES),
   });
@@ -279,7 +292,7 @@ async function createTicket(interaction, type) {
 
   const fresh = ticketsV2.get(id);
   await channel.send({
-    content: `${interaction.user}`,
+    content: `${interaction.user}, talebin açıldı. Bundan sonrasını bu kanalda konuşacağız.`,
     embeds: [buildTicketEmbed(fresh)],
     components: ticketButtonRows(fresh),
     allowedMentions: mentionUsers(interaction.user.id),
@@ -296,9 +309,9 @@ async function createTicket(interaction, type) {
   });
   return interaction.editReply({
     embeds: [okEmbed(
-      `**#${id}** numaralı talebin oluşturuldu.\nKanal → ${channel}\n\n`
-      + 'Bir yetkili en kısa sürede talebini inceleyecek. Ayrıntıları o kanala yazabilirsin.',
-      '🎫 Destek Talebi Açıldı',
+      `**#${id}** numaralı talebin hazır: ${channel}\n\n`
+      + 'Eklemek istediğin ekran görüntüsü veya ayrıntıları o kanala yazabilirsin.',
+      '🎫 Destek Talebin Açıldı',
     )] });
 }
 
@@ -408,28 +421,12 @@ async function performClose(interaction, ticket, reason) {
   try {
     const opener = await interaction.client.users.fetch(ticket.user_id);
     const dmPayload = {
-      embeds: [baseEmbed(Colors.brand)
-        .setTitle('🎫 Destek Talebin Kapatıldı')
-        .setDescription(`**#${ticket.id}** — ${clean(ticket.subject ?? '—', 150)}`)
-        .addFields(
-          { name: 'Kapanış sebebi', value: clean(reason, 300), inline: false },
-          {
-            name: 'Konuşma kaydı',
-            value: 'Talebin tam kaydı bu mesajın ekinde. Aynı konu tekrar ederse yeni bir talep açman yeterli.',
-            inline: false,
-          },
-        )
-        .setFooter(brandFooter(`Talep #${ticket.id}`))
-        .setTimestamp()],
+      embeds: [ticketClosedDm(fresh, {
+        reason, messageCount: rows.length, askRating: fresh.satisfaction == null,
+      })],
       files: [new AttachmentBuilder(Buffer.from(transcript, 'utf8'), { name: fileName })],
     };
-    if (fresh.satisfaction == null) {
-      dmPayload.embeds[0].addFields({
-        name: 'Nasıl gitti?',
-        value: 'Aldığın desteği 1-5 yıldız arasında puanlayabilirsin.',
-      });
-      dmPayload.components = [ratingRow(ticket.id)];
-    }
+    if (fresh.satisfaction == null) dmPayload.components = [ratingRow(ticket.id)];
     await opener.send(dmPayload);
   } catch {
     /* DM kapalı — transcript log kanalında zaten duruyor */
@@ -481,7 +478,7 @@ export async function reopenTicket(client, ticketId, actor) {
     content: `[Talep yeniden açıldı — ${fresh.reopen_count}. kez]`,
   });
   await channel.send({
-    content: `<@${ticket.user_id}>`,
+    content: `<@${ticket.user_id}>, talebin yeniden açıldı. Kaldığımız yerden devam edebiliriz.`,
     embeds: [buildTicketEmbed(fresh)],
     components: ticketButtonRows(fresh),
     allowedMentions: mentionUsers(ticket.user_id),
